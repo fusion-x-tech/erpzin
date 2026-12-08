@@ -63,11 +63,12 @@ const businessTypeLabels: Record<string, string> = {
 
 export default function SuperAdmin() {
   const { user } = useAuth();
-  const [tab, setTab] = useState<'overview' | 'tenants' | 'trials' | 'modules' | 'audit'>('overview');
+  const [tab, setTab] = useState<'overview' | 'tenants' | 'trials' | 'modules' | 'defaults' | 'audit'>('overview');
   const [overview, setOverview] = useState<Overview | null>(null);
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [selected, setSelected] = useState<Tenant | null>(null);
   const [modules, setModules] = useState<Module[]>([]);
+  const [moduleDefaults, setModuleDefaults] = useState<Module[]>([]);
   const [trials, setTrials] = useState<Trial[]>([]);
   const [loading, setLoading] = useState(true);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
@@ -82,12 +83,13 @@ export default function SuperAdmin() {
   const load = async () => {
     setLoading(true);
     try {
-      const [overviewResponse, tenantsResponse, trialsResponse] = await Promise.all([
-        api.get('/super-admin/overview'), api.get('/super-admin/tenants'), api.get('/super-admin/trials'),
+      const [overviewResponse, tenantsResponse, trialsResponse, defaultsResponse] = await Promise.all([
+        api.get('/super-admin/overview'), api.get('/super-admin/tenants'), api.get('/super-admin/trials'), api.get('/super-admin/module-defaults'),
       ]);
       setOverview(overviewResponse.data.data);
       setTenants(tenantsResponse.data.data ?? []);
       setTrials(trialsResponse.data.data ?? []);
+      setModuleDefaults(defaultsResponse.data.data ?? []);
     } catch {
       toast.error('تعذر تحميل لوحة الإدارة');
     } finally {
@@ -213,6 +215,17 @@ export default function SuperAdmin() {
     }
   };
 
+  const updateModuleDefault = async (module: Module, is_enabled: boolean, applyToAll = false) => {
+    setModuleDefaults((items) => items.map((item) => item.module_key === module.module_key ? { ...item, is_enabled } : item));
+    try {
+      await api.patch(`/super-admin/module-defaults/${module.module_key}`, { is_enabled, apply_to_all: applyToAll });
+      toast.success(applyToAll ? 'تم حفظ القاعدة وتطبيقها على جميع العملاء الحاليين والجدد' : 'تم حفظ الإعداد الافتراضي للعملاء الجدد');
+    } catch (error: unknown) {
+      setModuleDefaults((items) => items.map((item) => item.module_key === module.module_key ? { ...item, is_enabled: module.is_enabled } : item));
+      toast.error(apiErrorMessage(error, 'تعذر حفظ الإعداد الافتراضي للموديول'));
+    }
+  };
+
   const retryEvent = async (event: AuditEvent) => {
     if (!event.retryable || retryingId !== null) return;
     const method = event.http_method.toUpperCase();
@@ -261,6 +274,7 @@ export default function SuperAdmin() {
       <Button variant={tab === 'overview' ? 'default' : 'ghost'} onClick={() => setTab('overview')}><BarChart3 className="ml-2 h-4 w-4" />نظرة عامة</Button>
       <Button variant={tab === 'tenants' ? 'default' : 'ghost'} onClick={() => setTab('tenants')}><Building2 className="ml-2 h-4 w-4" />العملاء</Button>
       <Button variant={tab === 'trials' ? 'default' : 'ghost'} onClick={() => setTab('trials')}><Activity className="ml-2 h-4 w-4" />التجارب</Button>
+      <Button variant={tab === 'defaults' ? 'default' : 'ghost'} onClick={() => setTab('defaults')}><ToggleLeft className="ml-2 h-4 w-4" />قواعد الموديولات</Button>
       <Button variant={tab === 'audit' ? 'default' : 'ghost'} onClick={() => setTab('audit')}><FileSearch className="ml-2 h-4 w-4" />سجل التدقيق</Button>
       {selected && <Button variant={tab === 'modules' ? 'default' : 'ghost'} onClick={() => setTab('modules')}><ToggleLeft className="ml-2 h-4 w-4" />موديولات {selected.name}</Button>}
     </div>
@@ -288,6 +302,10 @@ export default function SuperAdmin() {
 
     {tab === 'modules' && selected && <Card><CardHeader><CardTitle>الموديولات الظاهرة للعميل: {selected.name}</CardTitle></CardHeader><CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
       {modules.map((module) => <div key={module.module_key} className="flex items-center justify-between rounded-lg border p-3"><span>{labels[module.module_key] ?? module.module_key}</span><Switch checked={module.is_enabled} onCheckedChange={() => toggle(module)} aria-label={`تفعيل ${module.module_key}`} /></div>)}
+    </CardContent></Card>}
+
+    {tab === 'defaults' && <Card><CardHeader><CardTitle>قواعد التصنيع والمقاولات الافتراضية</CardTitle><p className="text-sm text-muted-foreground">تغيير المفتاح يحفظ القاعدة ويطبقها على جميع العملاء الحاليين، وتصبح هي الافتراضية للعملاء الجدد. يظل ظهور التصنيع مشروطًا بنشاط المصنع، والمشروعات بنشاط المقاولات؛ ويمكن تعديل عميل منفرد من صفحة العملاء.</p></CardHeader><CardContent className="space-y-3">
+      {moduleDefaults.map((module) => <div key={module.module_key} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4"><div><p className="font-medium">{labels[module.module_key] ?? module.module_key}</p><p className="text-xs text-muted-foreground">{module.module_key === 'projects' ? 'يظهر لنشاط المقاولات والمشروعات' : 'يظهر لنشاط المصنع والتصنيع'}</p></div><div className="flex items-center gap-3"><Switch checked={module.is_enabled} onCheckedChange={(value) => void updateModuleDefault(module, value, true)} aria-label={`قاعدة للجميع: ${labels[module.module_key] ?? module.module_key}`} /><Button size="sm" variant="outline" onClick={() => void updateModuleDefault(module, module.is_enabled, true)}>إعادة تطبيق على الجميع</Button></div></div>)}
     </CardContent></Card>}
 
     {tab === 'trials' && <Card><CardHeader><CardTitle>إدارة التجارب والشركات الموقوفة ({trials.length})</CardTitle></CardHeader><CardContent className="space-y-3">

@@ -172,6 +172,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeItem = 'dashboard', onNavigate,
     const module = pageModules[pageId];
     if (user?.super_admin) return true;
     if (['manufacturing', 'manufacturingSetup'].includes(pageId) && user?.business_type !== 'manufacturing') return false;
+    if (pageId === 'projects' && user?.business_type !== 'contracting') return false;
     // Hide module entries while the tenant configuration is loading instead
     // of briefly rendering disabled modules and removing them afterward.
     if (modulesLoading) return !module;
@@ -222,7 +223,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeItem = 'dashboard', onNavigate,
       description: navDescriptions['super-admin']?.[language === 'ar' ? 'ar' : 'en'],
     });
     return Array.from(new Map(items.map((item) => [item.id, item])).values());
-  }, [allowedPages, enabledModules, language, modulesLoading, permissions, permissionsLoading, user?.super_admin, user?.role]);
+  }, [allowedPages, enabledModules, language, modulesLoading, permissions, permissionsLoading, user?.business_type, user?.super_admin, user?.role]);
 
   // عناصر القائمة السفلية
   const bottomItems = React.useMemo(() => {
