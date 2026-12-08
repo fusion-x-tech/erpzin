@@ -25,6 +25,9 @@ type Operation = {
   status: string;
   planned_minutes: number;
   actual_minutes: number;
+  employee_id?: number | null;
+  employee?: { id: number; name?: string; name_ar?: string } | null;
+  labor_hourly_rate?: number | null;
 };
 type Material = {
   id: number;
@@ -45,6 +48,8 @@ type ManufacturingOrder = {
   id: number;
   order_number: string;
   status: string;
+  approval_status?: 'pending' | 'approved' | 'rejected' | 'not_required' | string | null;
+  approval_notes?: string | null;
   planned_quantity: number;
   produced_quantity: number;
   reserved_quantity: number;
@@ -53,6 +58,9 @@ type ManufacturingOrder = {
   product_unit?: ProductUnit;
   color?: { id: number; name?: string; name_ar?: string };
   bom_version?: Bom;
+  source_invoice_id?: number | null;
+  source_invoice_item_id?: number | null;
+  source_invoice?: { id: number; invoice_number?: string; customer?: { name?: string } | null } | null;
   materials?: Material[];
   operations?: Operation[];
   quality_inspections?: Inspection[];
@@ -176,6 +184,10 @@ export default function Manufacturing() {
 
 
   const orders = ordersQuery.data ?? emptyOrders;
+  const pendingApprovalOrders = useMemo(
+    () => orders.filter((row) => row.approval_status === 'pending'),
+    [orders],
+  );
   const filteredOrders = useMemo(() => {
     const query = orderSearch.trim().toLocaleLowerCase();
     return orders.filter((row) => {
@@ -291,6 +303,17 @@ export default function Manufacturing() {
     onError: (error: ApiError) => toast.error(errorMessage(error, 'تعذر تنفيذ العملية')),
   });
 
+  const approvalMutation = useMutation({
+    mutationFn: async (input: { orderId: number; action: 'approve' | 'reject'; notes?: string }) => {
+      return api.post(`/manufacturing/v2/orders/${input.orderId}/${input.action}`, input.notes ? { notes: input.notes } : {});
+    },
+    onSuccess: (_response, variables) => {
+      toast.success(variables.action === 'approve' ? 'تم اعتماد طلب التصنيع' : 'تم رفض طلب التصنيع');
+      refresh(variables.orderId);
+    },
+    onError: (error: ApiError) => toast.error(errorMessage(error, 'تعذر تحديث موافقة طلب التصنيع')),
+  });
+
   const submitMaterialAction = (action: 'return' | 'scrap', material: Material) => {
     if (!selectedId) return;
     const quantity = Number(materialActionQuantity[material.id] || 0);
@@ -381,6 +404,67 @@ export default function Manufacturing() {
             ))}
           </div>
         </section>
+
+        <Card className={pendingApprovalOrders.length ? 'border-amber-200 shadow-sm' : 'border-slate-200'}>
+          <CardHeader className="border-b bg-amber-50/70 pb-4">
+            <CardTitle className="flex flex-wrap items-center justify-between gap-3">
+              <span className="flex items-center gap-2">
+                <span className="rounded-lg bg-amber-100 p-2 text-amber-700"><ClipboardList size={18} /></span>
+                طلبات التصنيع بانتظار الموافقة
+              </span>
+              <Badge variant="outline" className="border-amber-300 bg-white text-amber-800">{pendingApprovalOrders.length} طلب</Badge>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="p-4 md:p-5">
+            {ordersQuery.isLoading ? <p className="text-sm text-muted-foreground">جارٍ تحميل طلبات الموافقة...</p> : pendingApprovalOrders.length === 0 ? (
+              <p className="rounded-lg border border-dashed bg-muted/20 p-5 text-center text-sm text-muted-foreground">لا توجد طلبات تصنيع معلقة بالموافقة حاليًا.</p>
+            ) : (
+              <div className="space-y-3">
+                {pendingApprovalOrders.map((request) => {
+                  const invoiceLabel = request.source_invoice?.invoice_number || (request.source_invoice_id ? `#${request.source_invoice_id}` : 'غير مرتبط بفاتورة');
+                  const materialSummary = (request.materials || [])
+                    .filter((material) => material.product?.product_type !== 'service')
+                    .slice(0, 4)
+                    .map((material) => `${material.product?.name || `مادة #${material.product_id}`} × ${Number(material.required_quantity).toLocaleString()}`)
+                    .join('، ');
+                  return (
+                    <article key={request.id} className="rounded-xl border border-amber-200 bg-background p-4">
+                      <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
+                        <div className="min-w-0 flex-1 space-y-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="font-bold">{request.order_number}</p>
+                            <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-800">بانتظار موافقة الأدمن</Badge>
+                          </div>
+                          <div className="grid gap-2 text-sm text-muted-foreground sm:grid-cols-2 lg:grid-cols-4">
+                            <span><strong className="text-foreground">المنتج:</strong> {request.product?.name || '—'}</span>
+                            <span><strong className="text-foreground">الكمية:</strong> {Number(request.planned_quantity || 0).toLocaleString()} {request.product?.stock_unit || ''}</span>
+                            <span><strong className="text-foreground">الفاتورة:</strong> {invoiceLabel}</span>
+                            <span><strong className="text-foreground">بند الفاتورة:</strong> {request.source_invoice_item_id ? `#${request.source_invoice_item_id}` : '—'}</span>
+                          </div>
+                          {request.bom_version && <p className="text-sm"><strong>الـ BOM:</strong> إصدار {request.bom_version.version} · {request.bom_version.status === 'active' ? 'فعال' : request.bom_version.status}</p>}
+                          <p className="text-sm text-muted-foreground"><strong className="text-foreground">الخامات:</strong> {materialSummary || 'سيتم تحميل تفاصيل الخامات من الأمر'}</p>
+                          {request.operations?.length ? <p className="text-sm text-muted-foreground"><strong className="text-foreground">المراحل:</strong> {request.operations.map((operation) => `${operation.name}${operation.employee?.name || operation.employee?.name_ar ? ` (${operation.employee?.name || operation.employee?.name_ar})` : ''}`).join('، ')}</p> : null}
+                        </div>
+                        <div className="flex shrink-0 flex-wrap gap-2 xl:w-52 xl:flex-col">
+                          <Button disabled={approvalMutation.isPending} onClick={() => approvalMutation.mutate({ orderId: request.id, action: 'approve' })}>
+                            <CheckCircle2 size={16} className="ml-1" /> اعتماد الطلب
+                          </Button>
+                          <Button variant="outline" disabled={approvalMutation.isPending} onClick={() => {
+                            const notes = window.prompt('اكتب سبب رفض طلب التصنيع:');
+                            if (notes && notes.trim().length >= 3) approvalMutation.mutate({ orderId: request.id, action: 'reject', notes: notes.trim() });
+                            else if (notes !== null) toast.error('سبب الرفض يجب أن يكون 3 أحرف على الأقل');
+                          }}>
+                            <X size={16} className="ml-1" /> رفض الطلب
+                          </Button>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </CardContent>
+        </Card>
 
         {showCreate && (
           <Card>

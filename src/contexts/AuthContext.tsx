@@ -35,6 +35,7 @@ interface User {
   super_admin?: boolean;
   tenant_id?: number | null;
   tenant_slug?: string | null;
+  business_type?: 'general' | 'retail' | 'manufacturing' | 'services' | 'automotive' | 'contracting' | string | null;
   sales_representative_id?: number;
   commission_rate?: number;
   name_ar?: string | null; // ✅ اسم الشركة بالعربي
@@ -78,7 +79,7 @@ interface AuthContextType {
     user?: User;
     token?: string;
   }>;
-  signUp: (email: string, password: string, fullName: string, image?: number) => Promise<{
+  signUp: (email: string, password: string, fullName: string, image?: number, businessType?: string) => Promise<{
     error: Error | null;
     user?: User;
     token?: string;
@@ -401,7 +402,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // التسجيل
   // في AuthContext.tsx - دالة signUp
-  const signUp = async (email: string, password: string, fullName: string, image?: number) => {
+  const signUp = async (email: string, password: string, fullName: string, image?: number, businessType?: string) => {
     try {
       console.log('Sign up attempt:', { email, name: fullName, image });
 
@@ -411,6 +412,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         password,
         password_confirmation: password
       };
+      if (businessType) payload.business_type = businessType;
 
       // فقط أضف image إذا كان موجود
       if (image) {

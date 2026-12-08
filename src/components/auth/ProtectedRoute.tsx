@@ -102,6 +102,10 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children }) => {
     '/settings': 'settings',
   };
   const requiredModule = moduleForPath[location.pathname];
+  const manufacturingPath = ['/manufacturing', '/manufacturing/setup'].includes(location.pathname);
+  if (manufacturingPath && !user.super_admin && user.business_type !== 'manufacturing') {
+    return <Navigate to="/dashboard" replace />;
+  }
   // Do not render a protected page while server-backed authorization state is
   // unknown; otherwise a direct URL can briefly expose the page during refresh.
   if (permissionsLoading || (requiredModule && modulesLoading)) {

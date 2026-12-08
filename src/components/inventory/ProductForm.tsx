@@ -1,5 +1,6 @@
-  import React, { useState, useRef, useEffect } from 'react';
-  import { useLanguage } from '@/contexts/LanguageContext';
+import React, { useState, useRef, useEffect } from 'react';
+import { useLanguage } from '@/contexts/LanguageContext';
+import { useAuth } from '@/contexts/AuthContext';
   import { useQuery } from '@tanstack/react-query';
   import { cn } from '@/lib/utils';
   import api from '@/lib/api';
@@ -205,7 +206,12 @@
     isLoadingCategories = false,
   }) => {
     const { language } = useLanguage();
+    const { user } = useAuth();
+    const isManufacturingBusiness = user?.business_type === 'manufacturing';
+    const hasRealBranches = branches.length > 0;
+    const multiBranchPricingKey = `multi-branch-pricing:${user?.tenant_id ?? 'current'}`;
     const [uploadedImageIds, setUploadedImageIds] = useState<number[]>([]);
+    const [multiBranchPricingEnabled, setMultiBranchPricingEnabled] = useState(false);
 
     const flatCategories = flattenDbCategories(categories || []);
 
@@ -286,7 +292,7 @@
           branchPrices: safeBranchPrices,
           warehouseIds: safeIds,
           warehouseStocks: safeStocks,
-          product_type: editProduct.product_type || 'good',
+          product_type: isManufacturingBusiness ? (editProduct.product_type || 'good') : 'good',
           package_size: Number(editProduct.package_size) || 1,
           package_unit: editProduct.package_unit || editProduct.base_unit || editProduct.stock_unit || 'piece',
           package_cost: Number(editProduct.package_cost) || (Number(editProduct.cost) || 0) * (Number(editProduct.package_size) || 1),
@@ -307,6 +313,14 @@
         setFormData(getInitialFormData());
       }
     }, [isOpen, editProduct?.id]);
+
+    useEffect(() => {
+      try {
+        setMultiBranchPricingEnabled(localStorage.getItem(multiBranchPricingKey) === 'true');
+      } catch {
+        setMultiBranchPricingEnabled(false);
+      }
+    }, [multiBranchPricingKey]);
 
     const handleChange = (field: keyof ProductFormData, value: any) => {
       setFormData(prev => ({ ...prev, [field]: value }));
@@ -370,11 +384,12 @@
       return Number.isSafeInteger(id) && id > 0 ? String(id) : '';
     };
 
+    const knownBranchIds = new Set(branches.map((branch) => String(branch.id)));
     const branchPriceBranchIds = Array.from(new Set([
       ...warehouses.map(getWarehouseBranchId),
       ...(formData.branchIds || []).map(String),
       ...Object.keys(formData.branchPrices || {}),
-    ].filter((id) => /^\d+$/.test(id) && Number(id) > 0))).sort((a, b) => Number(a) - Number(b));
+    ].filter((id) => /^\d+$/.test(id) && Number(id) > 0 && knownBranchIds.has(id)))).sort((a, b) => Number(a) - Number(b));
 
     const getBranchLabel = (branchId: string): string => {
       const branch = branches.find((item) => String(item.id) === branchId);
@@ -424,6 +439,8 @@
 
       const productFormData: ProductFormData = {
         ...formData,
+        branchPrices: multiBranchPricingEnabled ? formData.branchPrices : {},
+        branchIds: hasRealBranches ? formData.branchIds : [],
         price: Number(formData.price) || 0,
         cost: formData.product_type === 'material'
           ? Number((((Number(formData.package_cost) || 0) / (Number(formData.package_size) || 1)).toFixed(2)))
@@ -445,7 +462,7 @@
           base_unit: productFormData.base_unit || null,
           conversion_factor: Number(productFormData.conversion_factor) || 1,
           tracking: productFormData.tracking,
-          dimensions: productFormData.dimensions,
+          dimensions: isManufacturingBusiness ? productFormData.dimensions : { unit: 'cm' },
 
           // Laravel expects snake_case
           warehouse_ids: productFormData.warehouseIds.map(Number),
@@ -702,9 +719,11 @@
                     <SelectTrigger><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="good">{language === 'ar' ? 'منتج' : 'Good'}</SelectItem>
-                      <SelectItem value="material">{language === 'ar' ? 'خامة' : 'Material'}</SelectItem>
-                      <SelectItem value="semi_finished">{language === 'ar' ? 'نصف مصنع' : 'Semi-finished'}</SelectItem>
-                      <SelectItem value="finished">{language === 'ar' ? 'منتج تام' : 'Finished product'}</SelectItem>
+                      {isManufacturingBusiness && <>
+                        <SelectItem value="material">{language === 'ar' ? 'خامة' : 'Material'}</SelectItem>
+                        <SelectItem value="semi_finished">{language === 'ar' ? 'نصف مصنع' : 'Semi-finished'}</SelectItem>
+                        <SelectItem value="finished">{language === 'ar' ? 'منتج تام' : 'Finished product'}</SelectItem>
+                      </>}
                       <SelectItem value="service">{language === 'ar' ? 'خدمة' : 'Service'}</SelectItem>
                     </SelectContent>
                   </Select>
@@ -816,7 +835,7 @@
                   </p>
                 </div>
               )}
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {isManufacturingBusiness && <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <div>
                   <Label>{language === 'ar'
                     ? formData.product_type === 'material' ? 'معامل تحويل وحدة الاستخدام' : 'عدد وحدات المخزون في وحدة القياس'
@@ -842,7 +861,7 @@
                     </SelectContent>
                   </Select>
                 </div>
-              </div>
+              </div>}
             </div>
 
             {/* Pricing */}
@@ -1084,8 +1103,19 @@
                 </div>
               )}
 
-              {formData.product_type !== 'material' && branchPriceBranchIds.length > 0 && (
+              {hasRealBranches && formData.product_type !== 'material' && (
                 <div className="space-y-3 border-t border-border pt-4">
+                  <div className="flex items-center justify-between gap-4 rounded-lg bg-muted/30 p-3">
+                    <div>
+                    <p className="font-medium text-foreground">{language === 'ar' ? 'تسعير مختلف لكل فرع' : 'Multi-branch pricing'}</p>
+                    <p className="text-sm text-muted-foreground">{language === 'ar' ? 'فعّلها لإظهار أسعار مستقلة للفروع.' : 'Enable to set independent prices per branch.'}</p>
+                    </div>
+                    <Switch checked={multiBranchPricingEnabled} onCheckedChange={(checked) => {
+                      setMultiBranchPricingEnabled(checked);
+                      try { localStorage.setItem(multiBranchPricingKey, String(checked)); } catch { /* storage unavailable */ }
+                    }} />
+                  </div>
+                  {multiBranchPricingEnabled && <>
                   <div>
                     <p className="font-medium text-foreground">
                       {language === 'ar' ? 'سعر البيع حسب الفرع' : 'Selling price by branch'}
@@ -1134,6 +1164,7 @@
                       );
                     })}
                   </div>
+                  </>}
                 </div>
               )}
 

@@ -171,6 +171,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeItem = 'dashboard', onNavigate,
     // must not see a disabled module even when role permissions grant access.
     const module = pageModules[pageId];
     if (user?.super_admin) return true;
+    if (['manufacturing', 'manufacturingSetup'].includes(pageId) && user?.business_type !== 'manufacturing') return false;
     // Hide module entries while the tenant configuration is loading instead
     // of briefly rendering disabled modules and removing them afterward.
     if (modulesLoading) return !module;

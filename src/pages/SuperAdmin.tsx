@@ -15,7 +15,7 @@ import { Input } from '@/components/ui/input';
 import { toast } from 'sonner';
 
 type Tenant = {
-  id: number; name: string; slug: string; status: string; plan: string;
+  id: number; name: string; slug: string; status: string; plan: string; business_type?: string | null;
   admins_count: number; products_count?: number; subscription_status?: string; trial_ends_at?: string;
 };
 type Module = { module_key: string; is_enabled: boolean };
@@ -56,6 +56,10 @@ const apiErrorMessage = (error: unknown, fallback: string) => {
 };
 const formatDate = (value?: string) => value ? new Date(value).toLocaleString('ar-EG') : '—';
 const pretty = (value: unknown) => JSON.stringify(value, null, 2);
+const businessTypeLabels: Record<string, string> = {
+  general: 'تجارة عامة', retail: 'تجزئة ومبيعات', manufacturing: 'مصنع وتصنيع',
+  services: 'خدمات', automotive: 'خدمات سيارات', contracting: 'مقاولات ومشروعات',
+};
 
 export default function SuperAdmin() {
   const { user } = useAuth();
@@ -146,6 +150,16 @@ export default function SuperAdmin() {
     }
   };
 
+  const updateTenantBusinessType = async (tenant: Tenant, business_type: string) => {
+    try {
+      await api.patch(`/super-admin/tenants/${tenant.id}/status`, { status: tenant.status, business_type });
+      toast.success('تم تحديث نوع نشاط الشركة');
+      await load();
+    } catch (error: unknown) {
+      toast.error(apiErrorMessage(error, 'تعذر تحديث نوع النشاط'));
+    }
+  };
+
   const deleteTenant = async (tenant: Tenant) => {
     const confirmation = window.prompt(
       `حذف نهائي لا يمكن التراجع عنه. سيتم حذف الشركة وكل المستخدمين والبيانات التابعة لها.\nاكتب اسم المساحة للتأكيد: ${tenant.slug}`,
@@ -188,8 +202,10 @@ export default function SuperAdmin() {
     const adminEmail = window.prompt('إيميل مدير الشركة (اختياري)؟')?.trim();
     const adminPassword = adminEmail ? window.prompt('كلمة مرور مدير الشركة (8 أحرف على الأقل)؟')?.trim() : undefined;
     if (adminEmail && !adminPassword) return;
+    const businessType = window.prompt('نوع النشاط؟ اكتب: general أو retail أو manufacturing أو services أو automotive أو contracting', 'general')?.trim().toLowerCase();
+    if (!businessType || !Object.keys(businessTypeLabels).includes(businessType)) return;
     try {
-      await api.post('/super-admin/tenants', { name, slug, admin_email: adminEmail || undefined, admin_password: adminPassword || undefined });
+      await api.post('/super-admin/tenants', { name, slug, business_type: businessType, admin_email: adminEmail || undefined, admin_password: adminPassword || undefined });
       toast.success('تم إنشاء الشركة وربط بياناتها تلقائياً');
       load();
     } catch (error: unknown) {
@@ -267,7 +283,7 @@ export default function SuperAdmin() {
     </>}
 
     {tab === 'tenants' && <Card><CardHeader><div className="flex items-center justify-between gap-3"><CardTitle>كل العملاء ومساحات العمل ({tenants.length})</CardTitle><Button size="sm" onClick={createTenant}><Building2 className="ml-2 h-4 w-4" />إنشاء شركة</Button></div></CardHeader><CardContent className="space-y-3">
-      {tenants.map((tenant) => <div key={tenant.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4"><div><p className="font-semibold">{tenant.name}</p><p className="text-xs text-muted-foreground">{tenant.slug} · {tenant.admins_count} مستخدم · {tenant.products_count ?? 0} منتج · الخطة {tenant.plan}</p></div><div className="flex items-center gap-2"><Badge>{tenant.status}</Badge><select className="h-9 rounded-md border bg-background px-2 text-sm" value={tenant.status} onChange={(event) => updateTenantStatus(tenant.id, event.target.value)} aria-label={`حالة ${tenant.name}`}><option value="active">نشطة</option><option value="suspended">موقوفة</option><option value="trial">تجريبية</option><option value="expired">منتهية</option></select><Button size="sm" variant="outline" onClick={() => loadModules(tenant)}>إدارة الموديولات <ChevronDown className="mr-1 h-4 w-4" /></Button><Button size="sm" variant="destructive" onClick={() => deleteTenant(tenant)}><Trash2 className="ml-1 h-4 w-4" />حذف نهائي</Button></div></div>)}
+      {tenants.map((tenant) => <div key={tenant.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4"><div><p className="font-semibold">{tenant.name}</p><p className="text-xs text-muted-foreground">{tenant.slug} · {tenant.admins_count} مستخدم · {tenant.products_count ?? 0} منتج · الخطة {tenant.plan}</p><Badge variant="outline" className="mt-2">{businessTypeLabels[tenant.business_type || 'general'] || tenant.business_type || 'تجارة عامة'}</Badge></div><div className="flex flex-wrap items-center gap-2"><Badge>{tenant.status}</Badge><select className="h-9 rounded-md border bg-background px-2 text-sm" value={tenant.status} onChange={(event) => updateTenantStatus(tenant.id, event.target.value)} aria-label={`حالة ${tenant.name}`}><option value="active">نشطة</option><option value="suspended">موقوفة</option><option value="trial">تجريبية</option><option value="expired">منتهية</option></select><select className="h-9 rounded-md border bg-background px-2 text-sm" value={tenant.business_type || 'general'} onChange={(event) => void updateTenantBusinessType(tenant, event.target.value)} aria-label={`نوع نشاط ${tenant.name}`}>{Object.entries(businessTypeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select><Button size="sm" variant="outline" onClick={() => loadModules(tenant)}>إدارة الموديولات <ChevronDown className="mr-1 h-4 w-4" /></Button><Button size="sm" variant="destructive" onClick={() => deleteTenant(tenant)}><Trash2 className="ml-1 h-4 w-4" />حذف نهائي</Button></div></div>)}
     </CardContent></Card>}
 
     {tab === 'modules' && selected && <Card><CardHeader><CardTitle>الموديولات الظاهرة للعميل: {selected.name}</CardTitle></CardHeader><CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

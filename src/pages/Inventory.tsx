@@ -237,7 +237,8 @@ api.interceptors.response.use(
 const Inventory: React.FC = () => {
   const { language } = useLanguage();
   const { currentBranch, currentWarehouse } = useApp();
-  const { permissions } = useAuth();
+  const { permissions, user } = useAuth();
+  const isManufacturingBusiness = user?.business_type === 'manufacturing';
   const hasAllBranchAccess = permissions.includes('all_branch') || permissions.includes('*');
   const [activeTab, setActiveTab] = useState('products');
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
@@ -683,6 +684,7 @@ const Inventory: React.FC = () => {
   };
 
   const handleAddMaterial = () => {
+    if (!isManufacturingBusiness) return;
     setEditProduct({
       id: undefined,
       name: '',
@@ -1065,7 +1067,7 @@ const Inventory: React.FC = () => {
           }
           icon={<Package className="h-5 w-5" />}
           actions={
-            <Button onClick={activeTab === 'materials' ? handleAddMaterial : handleAddProduct} className="rounded-lg">
+            <Button onClick={activeTab === 'materials' && isManufacturingBusiness ? handleAddMaterial : handleAddProduct} className="rounded-lg">
               <Plus size={16} className="me-2" />
               {language === 'ar'
                 ? activeTab === 'materials' ? 'إضافة خامة' : 'إضافة منتج'
@@ -1080,7 +1082,7 @@ const Inventory: React.FC = () => {
             onChange={setActiveTab}
             tabs={[
               { value: 'products', label: language === 'ar' ? 'المنتجات' : 'Products', icon: <Package size={14} /> },
-              { value: 'materials', label: language === 'ar' ? 'الخامات' : 'Materials', icon: <Palette size={14} /> },
+              ...(isManufacturingBusiness ? [{ value: 'materials', label: language === 'ar' ? 'الخامات' : 'Materials', icon: <Palette size={14} /> }] : []),
               { value: 'transfers', label: language === 'ar' ? 'التحويلات' : 'Transfers', icon: <ArrowRightLeft size={14} /> },
               { value: 'count', label: language === 'ar' ? 'الجرد' : 'Stock count', icon: <ClipboardList size={14} /> },
               { value: 'alerts', label: language === 'ar' ? 'التنبيهات' : 'Alerts', icon: <Bell size={14} /> },
