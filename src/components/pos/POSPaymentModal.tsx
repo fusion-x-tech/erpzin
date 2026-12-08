@@ -37,6 +37,53 @@ const defaultPaymentMethods: PaymentMethod[] = [
 
 ];
 
+const invoiceSaveErrorMessage = (error: any, language: string): string => {
+  const status = Number(error?.status || error?.response?.status || 0);
+  const payload = error?.payload || error?.response?.data;
+  const validationMessage = payload?.errors
+    ? Object.values(payload.errors).flat().find((message: any) => typeof message === 'string')
+    : null;
+  const raw = String(validationMessage || payload?.message || error?.message || '').trim();
+  const arabic = language === 'ar';
+
+  if (status >= 500) {
+    return arabic
+      ? 'تعذّر حفظ الفاتورة بسبب خطأ في الخادم. لم يتم تسجيلها؛ أبلغ الإدارة بوقت المحاولة لمراجعة السجل.'
+      : 'The server could not save this invoice. It was not recorded; contact your administrator with the time of the attempt.';
+  }
+
+  const lower = raw.toLocaleLowerCase();
+  const matches = (arabicText: string, englishText: string) => raw.includes(arabicText) || lower.includes(englishText.toLocaleLowerCase());
+  if (payload?.code === 'pos_discount_permission_required' || matches('لا تملك صلاحية تطبيق خصم', 'discount permission')) {
+    return arabic ? 'لا تملك صلاحية تطبيق الخصم. اطلب من المدير تفعيل صلاحية خصومات نقطة البيع.' : 'You do not have permission to apply this discount. Ask an administrator to enable POS discounts.';
+  }
+  if (matches('لا توجد وردية مفتوحة', 'no open shift')) {
+    return arabic ? 'لا توجد وردية مفتوحة لحسابك. افتح وردية ثم أعد حفظ الفاتورة.' : 'You have no open shift. Open a shift, then save the invoice again.';
+  }
+  if (matches('لا توجد خزنة رئيسية', 'main treasury')) {
+    return arabic ? 'لا توجد خزنة رئيسية مفعلة لهذا الحساب. اطلب من المدير إعداد الخزنة الرئيسية.' : 'No active main treasury is configured. Ask an administrator to configure one.';
+  }
+  if (matches('ليس لديه خزينة مخصصة', 'dedicated treasury')) {
+    return arabic ? 'لا توجد خزنة مرتبطة بالموظف أو الوردية. اطلب من المدير ربط خزنة بالحساب.' : 'No treasury is assigned to this employee or shift. Ask an administrator to assign one.';
+  }
+  if (matches('الكمية المتوفرة', 'available quantity') || lower.includes('insufficient stock')) {
+    return arabic ? 'المخزون غير كافٍ لأحد الأصناف. راجع الكمية والفرع والمخزن ثم أعد المحاولة.' : 'There is not enough stock for one of the items. Check the quantity, branch, and warehouse, then try again.';
+  }
+  if (matches('يجب اختيار فني', 'technician')) {
+    return arabic ? 'اختر الفني لإكمال فاتورة الخدمات.' : 'Select a technician to complete this service invoice.';
+  }
+  if (matches('إجمالي المدفوعات الإلكترونية', 'electronic payments')) {
+    return arabic ? 'مجموع مدفوعات البطاقة والمحفظة أكبر من صافي الفاتورة. راجع مبالغ الدفع.' : 'Card and wallet payments exceed the invoice total. Review the payment amounts.';
+  }
+
+  const hasArabic = /[\u0600-\u06FF]/.test(raw);
+  if (raw && (arabic === hasArabic) && !lower.includes('failed to create invoice')) return raw;
+
+  return arabic
+    ? 'تعذّر حفظ الفاتورة. راجع بيانات العميل والأصناف والكميات والمدفوعات، ثم حاول مرة أخرى.'
+    : 'The invoice could not be saved. Review the customer, items, quantities, and payments, then try again.';
+};
+
 interface CartItem {
   id: string;
   variantId?: string;
@@ -457,7 +504,10 @@ const POSPaymentModal: React.FC<PaymentModalProps> = ({
           } catch {
             // Keep a useful fallback when the server returns a non-JSON error.
           }
-          throw new Error(errorData?.message || 'Failed to create invoice');
+          const invoiceError: any = new Error(errorData?.message || 'Failed to create invoice');
+          invoiceError.status = response.status;
+          invoiceError.payload = errorData;
+          throw invoiceError;
         }
 
         const result = await response.json();
@@ -558,12 +608,9 @@ const POSPaymentModal: React.FC<PaymentModalProps> = ({
       }
     } catch (error) {
       console.error('Error saving invoice:', error);
-      const errorMessage = error instanceof Error && error.message
-        ? error.message
-        : (language === 'ar' ? 'فشل في حفظ الفاتورة' : 'Failed to save invoice');
       toast({
         title: language === 'ar' ? 'خطأ' : 'Error',
-        description: errorMessage,
+        description: invoiceSaveErrorMessage(error, language),
         variant: 'destructive',
       });
     } finally {

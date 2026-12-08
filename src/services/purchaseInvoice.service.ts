@@ -19,7 +19,17 @@ class PurchaseInvoiceService {
     const response = await api.post('/purchases-invoices/store', payload);
     return response.data;
   }
-  
+
+  async readSupplierInvoice(file: File): Promise<any> {
+    const formData = new FormData();
+    formData.append('file', file);
+    const response = await api.post('/purchases-invoices/read-supplier-invoice', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 90000,
+    });
+    return response.data?.data ?? response.data;
+  }
+
   async updateInvoice(id: number, payload: PurchaseInvoicePayload): Promise<any> {
     const response = await api.put(`/purchases-invoices/update/${id}`, payload);
     return response.data;

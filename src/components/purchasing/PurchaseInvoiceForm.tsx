@@ -15,7 +15,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { toast } from '@/hooks/use-toast';
 import { cn, generateId } from '@/lib/utils';
 import { useReactToPrint } from 'react-to-print';
-import { Loader2, Package, DollarSign, ArrowLeftRight, BadgeCheck, XCircle, Save, Copy, Printer, Edit2, Landmark, Trash2 } from 'lucide-react';
+import { Loader2, Package, DollarSign, ArrowLeftRight, BadgeCheck, XCircle, Save, Copy, Printer, Edit2, Landmark, Trash2, Upload } from 'lucide-react';
 
 // Import types
 import { InvoiceItem, ApiPurchaseInvoice, Treasury, Product } from '@/types/purchaseform';
@@ -73,6 +73,8 @@ const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
   // States for API data fetching
   const [loadingInvoice, setLoadingInvoice] = useState(false);
   const [fullInvoiceData, setFullInvoiceData] = useState<any>(null);
+  const [readingSupplierInvoice, setReadingSupplierInvoice] = useState(false);
+  const supplierInvoiceFileRef = useRef<HTMLInputElement>(null);
 
   const isEditMode = !!invoiceToEdit;
 
@@ -96,6 +98,87 @@ const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
   });
 
   const [items, setItems] = useState<InvoiceItem[]>([]);
+
+  const handleReadSupplierInvoice = async (file?: File) => {
+    if (!file) return;
+    if (items.length > 0 && !window.confirm(language === 'ar'
+      ? 'قراءة الفاتورة ستستبدل البنود الحالية. هل تريد المتابعة؟'
+      : 'Reading this invoice will replace the current item lines. Continue?')) return;
+
+    setReadingSupplierInvoice(true);
+    try {
+      const extracted = await purchaseInvoiceService.readSupplierInvoice(file);
+      const normalizeText = (value?: string | null) => (value || '').trim().toLocaleLowerCase().replace(/\s+/g, ' ');
+      const supplier = suppliers.find((candidate) => {
+        const extractedName = normalizeText(extracted.supplier_name);
+        const extractedTax = normalizeText(extracted.supplier_tax_number);
+        return (extractedName && [candidate.name, candidate.name_ar].some(name => normalizeText(name) === extractedName))
+          || (extractedTax && normalizeText(candidate.tax_number) === extractedTax);
+      });
+
+      let unmatchedCount = 0;
+      const importedItems: InvoiceItem[] = (Array.isArray(extracted.items) ? extracted.items : []).flatMap((line: any) => {
+        const sku = normalizeText(line.sku);
+        const name = normalizeText(line.product_name);
+        const product = products.find(candidate =>
+          (sku && normalizeText(candidate.sku) === sku)
+          || [candidate.name, candidate.name_ar].some(productName => normalizeText(productName) === name)
+        );
+        const matchedUnit = product?.units?.find(unit => normalizeText(unit.unit_name) === normalizeText(line.unit));
+        const quantity = Number(line.quantity);
+        const unitPrice = Number(line.unit_price);
+        if (!product || (product.units?.length && !matchedUnit) || line.quantity == null || line.unit_price == null || !Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(unitPrice) || unitPrice < 0) {
+          unmatchedCount += 1;
+          return [];
+        }
+
+        const item = productManager.createItemFromProduct(product, language, matchedUnit?.unit_id, undefined, Number(product.stock) || 0);
+        item.quantity = quantity;
+        item.unit_cost = unitPrice;
+        item.discount_percent = Number(line.discount_percent) || 0;
+        const taxableBase = quantity * unitPrice * (1 - item.discount_percent / 100);
+        item.tax_percent = line.tax_percent != null && Number.isFinite(Number(line.tax_percent))
+          ? Number(line.tax_percent)
+          : (Number(line.tax_amount) > 0 && taxableBase > 0 ? Number(line.tax_amount) / taxableBase * 100 : 0);
+        return [productManager.calculateItemTotals(item)];
+      });
+
+      const matchingCurrency = currencies.find(currency => {
+        const value = normalizeText(extracted.currency);
+        return value && [currency.code, currency.name, currency.symbol].some(field => normalizeText(field) === value);
+      });
+      setFormData(previous => ({
+        ...previous,
+        supplier_id: supplier ? String(supplier.id) : previous.supplier_id,
+        invoice_date: extracted.invoice_date || previous.invoice_date,
+        due_date: extracted.due_date || previous.due_date,
+        currency_id: matchingCurrency ? String(matchingCurrency.id) : previous.currency_id,
+        notes: extracted.invoice_number
+          ? [previous.notes, `${language === 'ar' ? 'رقم فاتورة المورد' : 'Supplier invoice no.'}: ${extracted.invoice_number}`].filter(Boolean).join('\n')
+          : previous.notes,
+      }));
+      setItems(importedItems);
+
+      const warnings = [
+        !supplier && extracted.supplier_name ? (language === 'ar' ? `لم أجد المورد «${extracted.supplier_name}»؛ اختره يدويًا` : `Supplier “${extracted.supplier_name}” was not matched; select it manually`) : '',
+        unmatchedCount ? (language === 'ar' ? `تعذر ربط ${unmatchedCount} بندًا بمنتجات النظام` : `${unmatchedCount} line(s) did not match catalog products`) : '',
+      ].filter(Boolean);
+      toast({
+        title: language === 'ar' ? 'تمت قراءة الفاتورة' : 'Invoice read',
+        description: [language === 'ar' ? `تمت إضافة ${importedItems.length} بند مطابق. راجع البيانات قبل الحفظ.` : `${importedItems.length} matching line(s) added. Review before saving.`, ...warnings].join(' — '),
+        variant: warnings.length ? 'destructive' : undefined,
+      });
+    } catch (error: any) {
+      toast({
+        title: language === 'ar' ? 'تعذرت قراءة الفاتورة' : 'Could not read invoice',
+        description: error.response?.data?.message || (language === 'ar' ? 'تأكد من نوع الملف ووضوحه ثم حاول مرة أخرى.' : 'Check the file type and clarity, then try again.'),
+        variant: 'destructive',
+      });
+    } finally {
+      setReadingSupplierInvoice(false);
+      if (supplierInvoiceFileRef.current) supplierInvoiceFileRef.current.value = '';
+    }
+  };
 
   // ========== Fetch Data ==========
   const { data: suppliers = [], isLoading: loadingSuppliers } = useSuppliers(isOpen);
@@ -187,7 +270,9 @@ const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
       unit_cost: item.price,
       discount_percent: item.discount || 0,
       discount_amount: 0,
-      tax_percent: item.tax || 0,
+      tax_percent: Number(item.quantity) * Number(item.price) * (1 - Number(item.discount || 0) / 100) > 0
+        ? Number(item.tax || 0) / (Number(item.quantity) * Number(item.price) * (1 - Number(item.discount || 0) / 100)) * 100
+        : 0,
       tax_amount: 0,
       total_cost: item.total,
       product_unit_id: item.product_unit_id,
@@ -538,6 +623,31 @@ const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
               </div>
             ) : (
               <>
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed p-3">
+                  <div>
+                    <p className="text-sm font-medium">{language === 'ar' ? 'إدخال تلقائي من فاتورة المورد' : 'Auto-fill from supplier invoice'}</p>
+                    <p className="text-xs text-muted-foreground">{language === 'ar' ? 'ارفع PDF أو صورة؛ راجع البيانات قبل حفظ الفاتورة.' : 'Upload a PDF or image, then review the extracted data before saving.'}</p>
+                  </div>
+                  <input
+                    ref={supplierInvoiceFileRef}
+                    type="file"
+                    accept="application/pdf,image/jpeg,image/png,image/webp,.pdf"
+                    className="hidden"
+                    onChange={event => void handleReadSupplierInvoice(event.target.files?.[0])}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={disabled || readingSupplierInvoice}
+                    onClick={() => supplierInvoiceFileRef.current?.click()}
+                  >
+                    {readingSupplierInvoice ? <Loader2 size={14} className="ml-2 animate-spin" /> : <Upload size={14} className="ml-2" />}
+                    {readingSupplierInvoice
+                      ? (language === 'ar' ? 'جاري قراءة الفاتورة...' : 'Reading invoice...')
+                      : (language === 'ar' ? 'قراءة فاتورة المورد' : 'Read supplier invoice')}
+                  </Button>
+                </div>
                 <FormFields
                   formData={formData}
                   setFormData={setFormData}

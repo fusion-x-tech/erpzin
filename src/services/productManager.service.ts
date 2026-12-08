@@ -152,7 +152,8 @@ class ProductManager {
       quantity: item.quantity,
       price: item.unit_cost,
       discount: item.discount_percent,
-      tax: item.tax_percent,
+      // PurchaseInvoiceController stores tax as a fixed line amount, not a rate.
+      tax: item.tax_amount,
       unit_id: item.product_unit_id || null,
       color_id: item.color_id || null
     }));
