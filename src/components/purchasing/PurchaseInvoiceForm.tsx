@@ -105,10 +105,29 @@ const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
       ? 'قراءة الفاتورة ستستبدل البنود الحالية. هل تريد المتابعة؟'
       : 'Reading this invoice will replace the current item lines. Continue?')) return;
 
+    if (loadingProducts) {
+      toast({
+        title: language === 'ar' ? 'قائمة المنتجات قيد التحميل' : 'Products are still loading',
+        description: language === 'ar' ? 'انتظر لحظات ثم اختر الفاتورة مرة أخرى.' : 'Wait a moment, then select the invoice again.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
     setReadingSupplierInvoice(true);
     try {
       const extracted = await purchaseInvoiceService.readSupplierInvoice(file);
-      const normalizeText = (value?: string | null) => (value || '').trim().toLocaleLowerCase().replace(/\s+/g, ' ');
+      const normalizeText = (value?: string | null) => (value || '')
+        .normalize('NFKC')
+        .toLocaleLowerCase()
+        .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+        .replace(/[أإآٱ]/g, 'ا')
+        .replace(/ى/g, 'ي')
+        .replace(/[٠-٩]/g, digit => String(digit.charCodeAt(0) - 0x0660))
+        .replace(/[۰-۹]/g, digit => String(digit.charCodeAt(0) - 0x06f0))
+        .replace(/[^\w\u0600-\u06FF]+/g, ' ')
+        .trim()
+        .replace(/\s+/g, ' ');
       const supplier = suppliers.find((candidate) => {
         const extractedName = normalizeText(extracted.supplier_name);
         const extractedTax = normalizeText(extracted.supplier_tax_number);
@@ -117,6 +136,7 @@ const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
       });
 
       let unmatchedCount = 0;
+      const unmatchedNames: string[] = [];
       const importedItems: InvoiceItem[] = (Array.isArray(extracted.items) ? extracted.items : []).flatMap((line: any) => {
         const sku = normalizeText(line.sku);
         const name = normalizeText(line.product_name);
@@ -124,11 +144,15 @@ const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
           (sku && normalizeText(candidate.sku) === sku)
           || [candidate.name, candidate.name_ar].some(productName => normalizeText(productName) === name)
         );
-        const matchedUnit = product?.units?.find(unit => normalizeText(unit.unit_name) === normalizeText(line.unit));
+        const productUnits = product?.units ?? [];
+        const matchedUnit = line.unit
+          ? productUnits.find(unit => normalizeText(unit.unit_name) === normalizeText(line.unit))
+          : productUnits.length === 1 ? productUnits[0] : undefined;
         const quantity = Number(line.quantity);
         const unitPrice = Number(line.unit_price);
         if (!product || (product.units?.length && !matchedUnit) || line.quantity == null || line.unit_price == null || !Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(unitPrice) || unitPrice < 0) {
           unmatchedCount += 1;
+          if (line.product_name) unmatchedNames.push(String(line.product_name));
           return [];
         }
 
@@ -161,7 +185,9 @@ const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
 
       const warnings = [
         !supplier && extracted.supplier_name ? (language === 'ar' ? `لم أجد المورد «${extracted.supplier_name}»؛ اختره يدويًا` : `Supplier “${extracted.supplier_name}” was not matched; select it manually`) : '',
-        unmatchedCount ? (language === 'ar' ? `تعذر ربط ${unmatchedCount} بندًا بمنتجات النظام` : `${unmatchedCount} line(s) did not match catalog products`) : '',
+        unmatchedCount ? (language === 'ar'
+          ? `تعذر ربط ${unmatchedCount} بندًا بمنتجات النظام${unmatchedNames.length ? `: ${unmatchedNames.slice(0, 3).join('، ')}` : ''}`
+          : `${unmatchedCount} line(s) did not match catalog products${unmatchedNames.length ? `: ${unmatchedNames.slice(0, 3).join(', ')}` : ''}`) : '',
       ].filter(Boolean);
       toast({
         title: language === 'ar' ? 'تمت قراءة الفاتورة' : 'Invoice read',
@@ -639,7 +665,7 @@ const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
                     type="button"
                     variant="outline"
                     size="sm"
-                    disabled={disabled || readingSupplierInvoice}
+                    disabled={disabled || readingSupplierInvoice || loadingProducts}
                     onClick={() => supplierInvoiceFileRef.current?.click()}
                   >
                     {readingSupplierInvoice ? <Loader2 size={14} className="ml-2 animate-spin" /> : <Upload size={14} className="ml-2" />}
