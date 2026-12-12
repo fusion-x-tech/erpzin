@@ -39,7 +39,7 @@ interface Product {
 
 interface SelectedVariant {
   unitId: number;
-  colorId: number;
+  colorId: number | null;
   sizeName: string;
   colorName: string;
   price: number;
@@ -55,7 +55,7 @@ interface POSVariantSelectorProps {
   onSelectVariant: (variant: {
     productId: string;
     unitId: number;
-    colorId: number;
+    colorId: number | null;
     size: string;
     color: string;
     price: number;
@@ -109,11 +109,12 @@ const POSVariantSelector: React.FC<POSVariantSelectorProps> = ({
     const unit = product.units.find(u => u.unit_name === selectedSize);
     if (!unit) return null;
     
-    // ✅ لو مختارش لون، نستخدم أول لون (أو نستخدم بيانات بدون لون)
+    // لو لم يُختر لون، لا نرسل أول لون تلقائياً؛ فقد يكون رصيده صفراً
+    // رغم أن رصيد المنتج الإجمالي متاح في المخزن.
     if (!selectedColor) {
       return {
         unitId: unit.id,
-        colorId: unit.colors[0]?.id || 0,
+        colorId: null,
         price: parseFloat(unit.sell_price || '0'),
         stock: unit.colors.reduce((sum, color) => sum + color.stock, 0), // مجموع المخزون لكل الألوان
         sku: unit.barcode || product.sku
