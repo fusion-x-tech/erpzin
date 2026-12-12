@@ -361,14 +361,21 @@ const Header: React.FC<HeaderProps> = ({ onMenuToggle }) => {
   };
 
   return (
-    <header className="app-header sticky top-0 z-30 flex min-h-16 items-center justify-between gap-3 border-b border-slate-200/80 bg-white/90 px-4 backdrop-blur sm:px-6">
+    <header className="app-header sticky top-0 z-30 flex min-h-16 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-slate-200/80 bg-white/95 px-3 py-2 backdrop-blur sm:px-6 md:flex-nowrap md:gap-3 md:py-0">
       <Button variant="ghost" size="icon" className="shrink-0 rounded-xl md:hidden" onClick={onMenuToggle} aria-label={language === 'ar' ? 'فتح القائمة' : 'Open navigation'}>
         <Menu className="h-5 w-5" />
       </Button>
+      <div className="flex min-w-0 flex-1 items-center gap-2 md:hidden">
+        <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-slate-900 text-sm font-extrabold text-white shadow-sm">FX</div>
+        <div className="min-w-0">
+          <p className="truncate text-sm font-extrabold text-slate-900">Fusion ERP</p>
+          <p className="truncate text-[11px] text-slate-500">{getLocalizedName(userBranch || currentBranch, language === 'ar' ? 'مساحة العمل' : 'Workspace')}</p>
+        </div>
+      </div>
       {/* Search Section - تصميم منفصل للأزرار */}
-      <div className="flex items-center gap-3 flex-1 max-w-2xl relative" ref={searchRef}>
+      <div className="order-3 relative flex basis-full items-center gap-2 md:order-none md:basis-auto md:max-w-2xl md:flex-1 md:gap-3" ref={searchRef}>
         {/* Search Type Buttons - خارج الـ Input */}
-        <div className="flex items-center gap-1 bg-muted/50 rounded-xl p-1">
+        <div className="hidden items-center gap-1 rounded-xl bg-muted/50 p-1 md:flex">
           {searchTypes.map((type) => (
             <button
               key={type.type}
@@ -566,10 +573,10 @@ const Header: React.FC<HeaderProps> = ({ onMenuToggle }) => {
       </div>
 
       {/* Right Section */}
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1.5 sm:gap-2">
         {/* Branch Display/Selector */}
         {hasRestrictedBranch ? (
-          <div className="flex items-center gap-2 px-3 py-2 bg-primary/10 border border-primary/20 rounded-xl">
+          <div className="hidden items-center gap-2 rounded-xl border border-primary/20 bg-primary/10 px-3 py-2 md:flex">
             <Building2 size={16} className="text-primary" />
             <span className="text-sm font-medium">
               {getLocalizedName(userBranch, '')}
@@ -578,16 +585,16 @@ const Header: React.FC<HeaderProps> = ({ onMenuToggle }) => {
         ) : (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="sm" className="gap-2 rounded-xl h-9">
+              <Button variant="outline" size="sm" className="flex h-9 w-9 rounded-xl p-0 md:h-9 md:w-auto md:gap-2 md:px-3">
                 <Building2 size={16} />
                 {loadingBranches ? (
-                  <Skeleton className="w-20 h-4" />
+                  <Skeleton className="hidden h-4 w-20 md:block" />
                 ) : (
-                  <span className="max-w-[120px] truncate">
+                  <span className="hidden max-w-[120px] truncate md:block">
                     {getLocalizedName(currentBranch, language === 'ar' ? 'كل الفروع' : 'All Branches')}
                   </span>
                 )}
-                <ChevronDown size={14} />
+                <ChevronDown size={14} className="hidden md:block" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56 max-h-[400px] overflow-y-auto rounded-xl">
@@ -638,7 +645,7 @@ const Header: React.FC<HeaderProps> = ({ onMenuToggle }) => {
 
         {/* Warehouse Display/Selector */}
         {hasRestrictedWarehouse ? (
-          <div className="flex items-center gap-2 px-3 py-2 bg-secondary border border-border rounded-xl">
+          <div className="hidden items-center gap-2 rounded-xl border border-border bg-secondary px-3 py-2 md:flex">
             <Warehouse size={16} className="text-muted-foreground" />
             <span className="text-sm font-medium">
               {getLocalizedName(userWarehouse, '')}
@@ -647,16 +654,16 @@ const Header: React.FC<HeaderProps> = ({ onMenuToggle }) => {
         ) : warehouses.length > 0 ? (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="sm" className="gap-2 rounded-xl h-9">
+              <Button variant="outline" size="sm" className="flex h-9 w-9 rounded-xl p-0 md:h-9 md:w-auto md:gap-2 md:px-3">
                 <Warehouse size={16} />
                 {loadingWarehouses ? (
-                  <Skeleton className="w-20 h-4" />
+                  <Skeleton className="hidden h-4 w-20 md:block" />
                 ) : (
-                  <span className="max-w-[100px] truncate">
+                  <span className="hidden max-w-[100px] truncate md:block">
                     {getLocalizedName(currentWarehouse, language === 'ar' ? 'كل المخازن' : 'All Warehouses')}
                   </span>
                 )}
-                <ChevronDown size={14} />
+                <ChevronDown size={14} className="hidden md:block" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-64 max-h-[400px] overflow-y-auto rounded-xl">
@@ -727,7 +734,7 @@ const Header: React.FC<HeaderProps> = ({ onMenuToggle }) => {
           variant="ghost"
           size="icon"
           onClick={() => setLanguage(language === 'en' ? 'ar' : 'en')}
-          className="relative rounded-xl h-9 w-9"
+          className="relative h-9 w-9 rounded-xl"
         >
           <Languages size={18} />
           <span className="absolute -bottom-1 -right-1 text-[9px] font-bold bg-primary text-primary-foreground rounded-full px-1 min-w-[20px] text-center">
@@ -741,20 +748,20 @@ const Header: React.FC<HeaderProps> = ({ onMenuToggle }) => {
         {/* User Menu */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" className="gap-2 pl-2 pr-3 rounded-xl h-9">
+              <Button variant="ghost" className="h-9 rounded-xl px-1.5 sm:gap-2 sm:pl-2 sm:pr-3">
               <Avatar className="h-8 w-8">
                 <AvatarImage src="" />
                 <AvatarFallback className="bg-primary text-primary-foreground text-sm">
                   {getUserInitials()}
                 </AvatarFallback>
               </Avatar>
-              <div className="app-user-label flex flex-col items-start">
+              <div className="app-user-label hidden flex-col items-start sm:flex">
                 <span className="text-sm font-medium">
                   {user?.email?.split('@')[0] || 'User'}
                 </span>
                 <span className="text-xs text-muted-foreground">{getRoleLabel()}</span>
               </div>
-              <ChevronDown size={14} className="text-muted-foreground" />
+              <ChevronDown size={14} className="hidden text-muted-foreground sm:block" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-48 rounded-xl">

@@ -300,8 +300,8 @@ const Sidebar: React.FC<SidebarProps> = ({ activeItem = 'dashboard', onNavigate,
   return (
     <aside
       className={cn(
-        'app-sidebar fixed inset-y-0 z-50 flex h-screen flex-col bg-sidebar transition-all duration-300 md:relative md:z-auto',
-        collapsed ? 'w-[72px]' : 'w-64',
+        'app-sidebar fixed inset-y-0 z-50 flex h-screen w-[min(86vw,320px)] flex-col bg-sidebar transition-all duration-300 md:relative md:z-auto',
+        collapsed ? 'md:w-[72px]' : 'md:w-64',
         mobileOpen ? 'translate-x-0' : 'translate-x-full md:translate-x-0'
       )}
     >
