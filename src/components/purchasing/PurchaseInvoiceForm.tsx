@@ -236,7 +236,9 @@ const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
       ].filter(Boolean);
       toast({
         title: language === 'ar' ? 'تمت قراءة الفاتورة' : 'Invoice read',
-        description: [language === 'ar' ? `تمت إضافة ${importedItems.length} بند مطابق. راجع البيانات قبل الحفظ.` : `${importedItems.length} matching line(s) added. Review before saving.`, ...warnings].join(' — '),
+        description: [language === 'ar'
+          ? `تم اكتشاف ${Array.isArray(extracted.items) ? extracted.items.length : 0} بند وإدخال ${importedItems.length} بند في الفاتورة. راجع كل البنود قبل الحفظ.`
+          : `${Array.isArray(extracted.items) ? extracted.items.length : 0} line(s) detected; ${importedItems.length} added to the invoice. Review every line before saving.`, ...warnings].join(' — '),
         variant: warnings.length ? 'destructive' : undefined,
       });
     } catch (error: any) {
