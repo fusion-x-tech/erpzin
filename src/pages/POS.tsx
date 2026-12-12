@@ -12,7 +12,7 @@ import {
   Search, Barcode, Home, LogOut, Loader2, Crown, Clock, User,
   Truck, RotateCcw, DollarSign, Building2, Wifi, WifiOff, RefreshCw,
   ShoppingBag, AlertCircle, CheckCircle2, Wallet,
-  UserCheck, Share2, Menu
+  UserCheck, Share2, Menu, MoreHorizontal
 } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -219,6 +219,7 @@ const POS: React.FC = () => {
   // ==================== States ====================
   const [searchQuery, setSearchQuery] = useState('');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
   const [mobilePanel, setMobilePanel] = useState<'products' | 'cart'>('products');
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [servicesOnly, setServicesOnly] = useState(false);
@@ -1329,10 +1330,10 @@ const POS: React.FC = () => {
     <TooltipProvider delayDuration={300}>
       <div className="pos-screen h-dvh flex flex-col bg-slate-50 overflow-hidden">
         {mobileNavOpen && <button type="button" aria-label={language === 'ar' ? 'إغلاق القائمة' : 'Close navigation'} className="fixed inset-0 z-40 bg-slate-950/50 backdrop-blur-[1px] md:hidden" onClick={() => setMobileNavOpen(false)} />}
-        <div className="md:hidden"><Sidebar activeItem="pos" onNavigate={handleMobileNavigate} mobileOpen={mobileNavOpen} onClose={() => setMobileNavOpen(false)} /></div>
+        {mobileNavOpen && <div className="md:hidden"><Sidebar activeItem="pos" onNavigate={handleMobileNavigate} mobileOpen onClose={() => setMobileNavOpen(false)} /></div>}
         {/* POS Header */}
         <header className="flex flex-col gap-2 bg-gradient-to-r from-slate-950 via-slate-900 to-slate-800 px-3 py-2 lg:px-5 flex-shrink-0 shadow-sm">
-          <div className="flex w-full items-center justify-between gap-3 min-w-0 flex-wrap">
+          <div className="flex w-full items-center justify-between gap-1.5 min-w-0 flex-nowrap">
             <div className="flex min-w-0 items-center gap-2">
               <Button type="button" variant="ghost" size="icon" className="h-10 w-10 shrink-0 text-white hover:bg-white/10 md:hidden" onClick={() => setMobileNavOpen(true)} aria-label={language === 'ar' ? 'فتح القائمة' : 'Open navigation'}>
                 <Menu className="h-5 w-5" />
@@ -1340,13 +1341,13 @@ const POS: React.FC = () => {
               <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 text-cyan-200 ring-1 ring-white/10">
                 <ShoppingBag className="h-5 w-5" />
               </span>
-              <h1 className="text-xl font-bold text-white">
+              <h1 className="truncate text-lg font-bold text-white sm:text-xl">
                 {language === 'ar' ? 'نقطة البيع' : 'Point of Sale'}
               </h1>
             </div>
 
             <div className={cn(
-              "flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold ring-1 ring-inset",
+              "flex shrink-0 items-center gap-1 rounded-full px-2 py-1.5 text-[11px] font-semibold ring-1 ring-inset sm:gap-1.5 sm:px-3 sm:text-xs",
               isOffline ? "bg-rose-400/10 text-rose-200 ring-rose-200/15" : "bg-emerald-400/10 text-emerald-200 ring-emerald-200/15"
             )}>
               {isOffline ? <WifiOff size={14} /> : <Wifi size={14} />}
@@ -1354,7 +1355,7 @@ const POS: React.FC = () => {
             </div>
 
             {(userBranch || currentBranch) && (
-              <div className="flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 text-xs font-medium text-white/80 ring-1 ring-inset ring-white/10">
+              <div className="hidden max-w-28 items-center gap-1.5 truncate rounded-full bg-white/10 px-2 py-1.5 text-xs font-medium text-white/80 ring-1 ring-inset ring-white/10 md:flex md:px-3">
                 <Building2 size={14} />
                 <span>
                   {userBranch
@@ -1367,7 +1368,7 @@ const POS: React.FC = () => {
               </div>
             )}
 
-            <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/10 px-3 py-1.5">
+            <div className="hidden shrink-0 items-center gap-1.5 rounded-xl border border-white/10 bg-white/10 px-2 py-1 md:flex md:gap-2 md:px-3 md:py-1.5">
               <div className="flex h-7 w-7 items-center justify-center rounded-full bg-cyan-300/15 text-cyan-100">
                 <User size={18} />
               </div>
@@ -1377,13 +1378,28 @@ const POS: React.FC = () => {
             </div>
 
             {currentShift && (
-              <span className="rounded-full border border-violet-200/15 bg-violet-300/10 px-2.5 py-1 text-xs font-medium text-violet-100">
+              <span className="hidden rounded-full border border-violet-200/15 bg-violet-300/10 px-2.5 py-1 text-xs font-medium text-violet-100 md:inline-flex">
                 {language === 'ar' ? 'الوردية نشطة' : 'Shift Active'}
               </span>
             )}
           </div>
 
-          <div className="pos-header-actions flex w-full items-center justify-between gap-2 flex-wrap rounded-2xl border border-white/10 bg-white/[0.04] p-1.5">
+          <div className="flex items-center justify-between gap-2 md:hidden">
+            <div className="flex min-w-0 items-center gap-1.5 text-xs text-white/75">
+              <Building2 size={14} className="shrink-0" />
+              <span className="truncate">{userBranch ? (language === 'ar' && userBranch.name_ar ? userBranch.name_ar : userBranch.name) : currentBranch ? (language === 'ar' && currentBranch.name_ar ? currentBranch.name_ar : currentBranch.name) : (language === 'ar' ? 'اختر الفرع' : 'Select branch')}</span>
+            </div>
+            <div className="flex max-w-[45%] shrink-0 items-center gap-1.5 text-xs text-white/85">
+              <User size={14} className="shrink-0" /><span className="truncate">{user?.name}</span>
+              {currentShift && <span className="rounded-full bg-violet-300/10 px-2 py-1 text-[10px] text-violet-100">{language === 'ar' ? 'وردية نشطة' : 'Shift active'}</span>}
+            </div>
+          </div>
+
+          <Button type="button" variant="ghost" size="sm" className="h-9 w-full justify-center gap-2 bg-white/5 text-white hover:bg-white/10 md:hidden" onClick={() => setMobileActionsOpen(open => !open)} aria-expanded={mobileActionsOpen}>
+            <MoreHorizontal size={18} />{language === 'ar' ? 'إجراءات نقطة البيع' : 'POS actions'}
+          </Button>
+
+          <div className={cn("pos-header-actions w-full items-center justify-between gap-2 flex-wrap rounded-2xl border border-white/10 bg-white/[0.04] p-1.5", mobileActionsOpen ? 'flex' : 'hidden', 'md:flex')}>
             <div className="flex items-center gap-1 flex-wrap">
               {unsyncedCount > 0 && (
                 <Button
@@ -1791,6 +1807,7 @@ const POS: React.FC = () => {
         </div>
         </div>
 
+        <div className="hidden md:block">
         <POSShortcutsBar
           onPay={() => cartItems.length > 0 && setShowPayment(true)}
           onHold={holdOrder}
@@ -1806,6 +1823,7 @@ const POS: React.FC = () => {
           heldOrdersCount={heldOrders.length}
           hasShift={!!currentShift}
         />
+        </div>
 
         {/* ==================== Invoice Transfers Dialog ==================== */}
         <Dialog open={showInvoiceTransfers} onOpenChange={setShowInvoiceTransfers}>
