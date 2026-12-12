@@ -17,6 +17,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { toast } from '@/hooks/use-toast';
 import { useCategories, useProducts, useProductByBarcode, Product } from '@/hooks/usePOSData';
 import { useNavigate } from 'react-router-dom';
@@ -220,7 +221,7 @@ const POS: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
-  const [mobilePanel, setMobilePanel] = useState<'products' | 'cart'>('products');
+  const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [servicesOnly, setServicesOnly] = useState(false);
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
@@ -1328,7 +1329,7 @@ const POS: React.FC = () => {
   return (
     <SidebarProvider>
     <TooltipProvider delayDuration={300}>
-      <div className="pos-screen h-dvh flex flex-col bg-slate-50 overflow-hidden">
+      <div className="pos-screen flex min-h-dvh flex-col overflow-x-hidden bg-slate-50 lg:h-dvh lg:min-h-0 lg:overflow-hidden">
         {mobileNavOpen && <button type="button" aria-label={language === 'ar' ? 'إغلاق القائمة' : 'Close navigation'} className="fixed inset-0 z-40 bg-slate-950/50 backdrop-blur-[1px] md:hidden" onClick={() => setMobileNavOpen(false)} />}
         {mobileNavOpen && <div className="md:hidden"><Sidebar activeItem="pos" onNavigate={handleMobileNavigate} mobileOpen onClose={() => setMobileNavOpen(false)} /></div>}
         {/* POS Header */}
@@ -1623,24 +1624,25 @@ const POS: React.FC = () => {
         </header>
 
         {/* Main Content */}
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <div className="grid grid-cols-2 gap-2 px-3 pt-2 lg:hidden">
-          <Button type="button" variant={mobilePanel === 'products' ? 'default' : 'outline'} className="h-11 rounded-xl" onClick={() => setMobilePanel('products')} aria-pressed={mobilePanel === 'products'}>
-            {language === 'ar' ? 'المنتجات' : 'Products'}
-          </Button>
-          <Button type="button" variant={mobilePanel === 'cart' ? 'default' : 'outline'} className="h-11 rounded-xl" onClick={() => setMobilePanel('cart')} aria-pressed={mobilePanel === 'cart'}>
-            {language === 'ar' ? 'السلة' : 'Cart'}{cartItems.length > 0 ? ` (${cartItems.length})` : ''}
+        <div className="sticky top-0 z-30 flex items-center justify-between border-b border-border/60 bg-background/90 px-3 py-1.5 shadow-sm backdrop-blur lg:hidden">
+          <span className="text-xs font-medium text-muted-foreground">{language === 'ar' ? 'المنتجات' : 'Products'}</span>
+          <Button type="button" size="sm" className="h-9 gap-2 rounded-lg px-3" onClick={() => setMobileCartOpen(true)} aria-label={language === 'ar' ? `فتح السلة (${cartItems.length})` : `Open cart (${cartItems.length})`}>
+            <ShoppingBag size={16} />
+            {language === 'ar' ? 'السلة' : 'Cart'}
+            <span className="min-w-5 rounded-full bg-white/20 px-1.5 text-xs font-bold">{cartItems.reduce((sum, item) => sum + item.quantity, 0)}</span>
           </Button>
         </div>
+
+        <div className="flex flex-col lg:min-h-0 lg:flex-1 lg:overflow-hidden">
         <div className={cn(
-          "flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-3 lg:p-4",
+          "flex flex-col gap-2 p-2 sm:p-3 lg:min-h-0 lg:flex-1 lg:overflow-hidden lg:gap-3 lg:p-4",
           language === 'ar' ? "lg:flex-row-reverse" : "lg:flex-row"
         )}>
-          <div className={cn("min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white/70 p-3 shadow-sm", mobilePanel === 'products' ? 'flex' : 'hidden lg:flex')}>
-            <div className="space-y-3 mb-3 flex-shrink-0 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-sm">
+          <div className="flex flex-col rounded-xl border border-slate-200/80 bg-white/70 p-2 shadow-sm sm:rounded-2xl sm:p-3 lg:min-h-0 lg:flex-1 lg:overflow-hidden">
+            <div className="mb-2 flex-shrink-0 space-y-2 rounded-xl border border-slate-200/80 bg-white p-2 shadow-sm sm:mb-3 sm:space-y-3 sm:rounded-2xl sm:p-3">
               <div className="relative flex flex-wrap gap-2">
-                <div className="relative min-w-0 flex-1 basis-full sm:basis-auto">
-                  <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={20} />
+                <div className="relative min-w-0 flex-1">
+                  <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={18} />
                   <Input
                     ref={searchInputRef}
                     type="text"
@@ -1652,7 +1654,7 @@ const POS: React.FC = () => {
                         setIsBarcodeScanning(true);
                       }
                     }}
-                    className="ps-10 pe-10 h-12 rounded-xl bg-slate-50 text-base placeholder:text-muted-foreground/80 focus-visible:bg-white"
+                    className="h-10 rounded-lg bg-slate-50 ps-10 pe-10 text-base placeholder:text-muted-foreground/80 focus-visible:bg-white sm:h-11 sm:rounded-xl"
                   />
                   <Barcode className="absolute end-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={20} />
                 </div>
@@ -1663,16 +1665,16 @@ const POS: React.FC = () => {
                     size="sm"
                     variant="outline"
                     onClick={() => setIsBarcodeScanning(true)}
-                    className="h-12 px-4"
+                    className="h-10 px-3"
                   >
                     <Barcode size={18} className="me-1" />
                     {language === 'ar' ? 'إضافة' : 'Add'}
                   </Button>
                 )}
                 {enabledModules.includes('inventory') && (
-                <Button type="button" variant="outline" className="h-12 min-w-0 flex-1 px-3 sm:flex-none" onClick={() => setShowBranchTransfers(true)}>
-                    <Building2 size={18} className="me-1" />
-                    {language === 'ar' ? 'منتجات الفروع' : 'Branch products'}
+                <Button type="button" variant="outline" size="sm" className="h-10 flex-none gap-1 rounded-lg px-2 text-xs sm:h-11" onClick={() => setShowBranchTransfers(true)} aria-label={language === 'ar' ? 'منتجات الفروع' : 'Branch products'}>
+                    <Building2 size={15} />
+                    {language === 'ar' ? 'فروع' : 'Branches'}
                   </Button>
                 )}
               </div>
@@ -1691,7 +1693,7 @@ const POS: React.FC = () => {
                 </div>
               )}
 
-              <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
+              <div className="flex min-w-0 items-center gap-1.5">
                 <div className="min-w-0 flex-1 overflow-hidden">
                   <POSCategories
                     categories={transformedCategories}
@@ -1704,7 +1706,7 @@ const POS: React.FC = () => {
                   size="sm"
                   variant={servicesOnly ? 'default' : 'outline'}
                   onClick={() => setServicesOnly(value => !value)}
-                  className="h-10 flex-shrink-0 rounded-xl px-3"
+                  className="h-9 flex-shrink-0 rounded-lg px-2 text-xs sm:h-10 sm:rounded-xl sm:px-3 sm:text-sm"
                 >
                   {servicesOnly ? (language === 'ar' ? 'كل الأصناف' : 'All items') : (language === 'ar' ? 'الخدمات فقط' : 'Services only')}
                 </Button>
@@ -1761,7 +1763,7 @@ const POS: React.FC = () => {
               </Card>
             )}
 
-            <div className="flex-1 min-h-0 overflow-y-auto px-1 pb-2">
+            <div className="px-0 pb-2 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:px-1">
               {isLoading ? (
                 <div className="flex items-center justify-center h-full">
                   <Loader2 className="w-8 h-8 animate-spin text-primary" />
@@ -1786,7 +1788,7 @@ const POS: React.FC = () => {
             </div>
           </div>
 
-          <div className={cn("min-h-0 w-full flex-1 lg:h-full lg:max-h-none lg:min-h-0 lg:flex-none lg:w-[clamp(320px,31vw,400px)]", mobilePanel === 'cart' ? 'flex' : 'hidden lg:block')}>
+          <div className="hidden min-h-0 w-full flex-1 lg:block lg:h-full lg:max-h-none lg:flex-none lg:w-[clamp(320px,31vw,400px)]">
             <POSCart
               items={cartItems}
               onUpdateQuantity={updateQuantity}
@@ -1806,6 +1808,35 @@ const POS: React.FC = () => {
           </div>
         </div>
         </div>
+
+        <Sheet open={mobileCartOpen} onOpenChange={setMobileCartOpen}>
+          <SheetContent side={language === 'ar' ? 'right' : 'left'} dir={language === 'ar' ? 'rtl' : 'ltr'} className="flex h-[100dvh] w-[min(94vw,430px)] max-w-none flex-col gap-0 overflow-hidden p-3">
+            <SheetHeader className="sr-only">
+              <SheetTitle>{language === 'ar' ? 'سلة المشتريات' : 'Shopping cart'}</SheetTitle>
+            </SheetHeader>
+            <div className="min-h-0 flex-1">
+              <POSCart
+                items={cartItems}
+                onUpdateQuantity={updateQuantity}
+                onRemoveItem={removeItem}
+                onClearCart={clearCart}
+                onHoldOrder={holdOrder}
+                onPay={() => {
+                  setMobileCartOpen(false);
+                  setShowPayment(true);
+                }}
+                heldOrdersCount={heldOrders.length}
+                invoiceDiscountPercentage={invoiceDiscountPercentage}
+                invoiceDiscountAmount={invoiceDiscountAmount}
+                onInvoiceDiscountChange={handleInvoiceDiscountChange}
+                onItemDiscountChange={handleItemDiscountChange}
+                canManageDiscounts={canManagePosDiscounts}
+                extraCharge={extraCharge}
+                onExtraChargeChange={setExtraCharge}
+              />
+            </div>
+          </SheetContent>
+        </Sheet>
 
         <div className="hidden md:block">
         <POSShortcutsBar

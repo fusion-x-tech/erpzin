@@ -127,7 +127,7 @@ const filteredProducts = useMemo(() => {
 }, [products, searchQuery, selectedCategory, servicesOnly]);
 
   return (
-    <div className="w-full h-full">
+    <div className="w-full min-h-0 lg:h-full">
       {/* شريط إحصائيات */}
       <div className="mb-3 text-xs text-muted-foreground flex items-center gap-2 flex-wrap">
         <span className="bg-primary/10 px-2 py-1 rounded">
@@ -158,13 +158,13 @@ const filteredProducts = useMemo(() => {
               <article
                 key={product.id}
                 className={cn(
-                  'group relative flex flex-col rounded-2xl overflow-hidden transition-all duration-200',
+                  'group relative flex flex-col overflow-hidden rounded-xl transition-all duration-200 sm:rounded-2xl',
                   'bg-card border border-slate-200/80 hover:border-primary/50 hover:-translate-y-0.5 hover:shadow-lg',
                   'touch-manipulation w-full',
                   product.stock === 0 && 'opacity-60'
                 )}
               >
-                <div className="h-36 sm:h-40 bg-gradient-to-br from-slate-50 to-slate-100/80 flex items-center justify-center overflow-hidden relative w-full">
+                <div className="relative flex h-28 w-full items-center justify-center overflow-hidden bg-gradient-to-br from-slate-50 to-slate-100/80 sm:h-36">
                   {imageUrl ? (
                     <img 
                       src={imageUrl} 
@@ -221,11 +221,11 @@ const filteredProducts = useMemo(() => {
                   )}
                 </div>
                 
-                <div className="p-3 text-start w-full bg-card">
-                  <p className="font-semibold text-sm sm:text-base text-foreground line-clamp-2 leading-snug min-h-10">
+                <div className="w-full bg-card p-2 text-start sm:p-3">
+                  <p className="min-h-8 line-clamp-2 text-xs font-semibold leading-snug text-foreground sm:min-h-10 sm:text-base">
                     {language === 'ar' ? product.nameAr : product.name}
                   </p>
-                  <p className="font-extrabold text-primary mt-1 text-lg sm:text-xl tracking-tight">
+                  <p className="mt-1 text-base font-extrabold tracking-tight text-primary sm:text-xl">
                     {formatCurrency(displayPrice)}
                     
                   </p>
@@ -250,7 +250,7 @@ const filteredProducts = useMemo(() => {
                   </div>
                 </div>
 
-                <div className="mt-auto grid grid-cols-[1fr_104px] gap-2 border-t border-slate-100 p-3" onClick={(event) => event.stopPropagation()}>
+                <div className="mt-auto grid grid-cols-[1fr_104px] gap-1.5 border-t border-slate-100 p-2 sm:gap-2 sm:p-3" onClick={(event) => event.stopPropagation()}>
                   <select
                     value={priceType}
                     onChange={(event) => setPriceTypes((current) => ({
@@ -309,7 +309,7 @@ const filteredProducts = useMemo(() => {
                     type="button"
                     onClick={() => onAddToCart(product, { quantity, priceType, price: displayPrice })}
                     disabled={product.stock === 0}
-                    className="col-span-2 h-11 rounded-xl bg-primary text-sm font-bold text-primary-foreground shadow-sm hover:shadow-md disabled:opacity-50"
+                    className="col-span-2 h-10 rounded-lg bg-primary text-sm font-bold text-primary-foreground shadow-sm hover:shadow-md disabled:opacity-50 sm:h-11 sm:rounded-xl"
                   >
                     {language === 'ar' ? 'إضافة للسلة' : 'Add to cart'}
                   </button>

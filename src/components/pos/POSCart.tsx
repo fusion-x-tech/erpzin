@@ -133,7 +133,7 @@ const POSCart: React.FC<POSCartProps> = ({
                   className="text-destructive hover:text-destructive hover:bg-destructive/10 h-8 px-2"
                 >
                   <Trash2 size={16} />
-                  <span className="text-[10px] ms-1 opacity-60">F8</span>
+                  <span className="ms-1 hidden text-[10px] opacity-60 md:inline">F8</span>
                 </Button>
               )}
               <span className="min-w-8 px-2.5 py-1 bg-primary text-primary-foreground rounded-full text-sm font-bold text-center shadow-sm">

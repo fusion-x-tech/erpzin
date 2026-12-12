@@ -190,8 +190,8 @@ const POSCategories: React.FC<POSCategoriesProps> = ({
               key={category.id}
               onClick={() => onSelectCategory(category.id)}
               className={cn(
-                'flex items-center gap-2 px-4 py-2.5 rounded-xl whitespace-nowrap transition-all duration-200',
-                'font-medium text-sm',
+                'flex items-center gap-1.5 rounded-lg px-3 py-2 whitespace-nowrap transition-all duration-200 sm:gap-2 sm:rounded-xl sm:px-4 sm:py-2.5',
+                'font-medium text-xs sm:text-sm',
                 'hover:scale-105 active:scale-95',
                 selectedCategory === category.id
                   ? 'bg-primary text-primary-foreground shadow-lg hover:bg-primary/90'
