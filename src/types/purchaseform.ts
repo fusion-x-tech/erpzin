@@ -18,10 +18,16 @@ export interface InvoiceItem {
   total_cost: number;
   product_unit_id?: number | null;
   color_id?: number | null;
+  barcode?: string;
+  unit_label?: string;
+  suggested_name?: string;
+  source_product_name?: string;
+  create_unit?: boolean;
 
 }
 
 export interface PurchaseInvoicePayload {
+  idempotency_key?: string;
   supplier_id: number;
   branch_id: number | null;
   warehouse_id: number;
@@ -38,7 +44,7 @@ export interface PurchaseInvoicePayload {
 }
 
 export interface PurchaseInvoiceItemPayload {
-  product_id: number;
+  product_id: number | null;
   product_variant_id?: number | null;
   size_id?: number | null;
   quantity: number;
@@ -46,8 +52,22 @@ export interface PurchaseInvoiceItemPayload {
   discount: number;
   tax: number;
   product_unit_id?: number | null;
+  unit_id?: number | null;
   color_id?: number | null;
-  store:number,
+  store?: number;
+  barcode?: string;
+  sku?: string;
+  unit_label?: string;
+  new_product?: {
+    approved: boolean;
+    name: string;
+    original_name?: string;
+    barcode?: string;
+    sku?: string;
+    unit?: string;
+    sale_price?: number;
+    create_unit?: boolean;
+  };
 }
 
 export interface Supplier {

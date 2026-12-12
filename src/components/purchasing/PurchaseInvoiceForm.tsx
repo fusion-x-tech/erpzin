@@ -10,7 +10,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from '@/hooks/use-toast';
 import { cn, generateId } from '@/lib/utils';
@@ -18,7 +18,7 @@ import { useReactToPrint } from 'react-to-print';
 import { Loader2, Package, DollarSign, ArrowLeftRight, BadgeCheck, XCircle, Save, Copy, Printer, Edit2, Landmark, Trash2, Upload } from 'lucide-react';
 
 // Import types
-import { InvoiceItem, ApiPurchaseInvoice, Treasury, Product } from '@/types/purchaseform';
+import { InvoiceItem, ApiPurchaseInvoice, Treasury, Product, PurchaseInvoicePayload } from '@/types/purchaseform';
 
 // Import services
 import { purchaseInvoiceService } from '@/services/purchaseInvoice.service';
@@ -74,6 +74,9 @@ const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
   const [loadingInvoice, setLoadingInvoice] = useState(false);
   const [fullInvoiceData, setFullInvoiceData] = useState<any>(null);
   const [readingSupplierInvoice, setReadingSupplierInvoice] = useState(false);
+  const [showNewProductReview, setShowNewProductReview] = useState(false);
+  const [reviewAction, setReviewAction] = useState<'save' | 'save_and_new' | 'save_and_print'>('save');
+  const idempotencyRef = useRef<{ key: string } | null>(null);
   const supplierInvoiceFileRef = useRef<HTMLInputElement>(null);
 
   const isEditMode = !!invoiceToEdit;
@@ -98,6 +101,19 @@ const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
   });
 
   const [items, setItems] = useState<InvoiceItem[]>([]);
+
+  const getIdempotencyKey = () => {
+    if (!idempotencyRef.current) {
+      const key = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, char => {
+          const random = Math.random() * 16 | 0;
+          return (char === 'x' ? random : (random & 0x3 | 0x8)).toString(16);
+        });
+      idempotencyRef.current = { key };
+    }
+    return idempotencyRef.current.key;
+  };
 
   const handleReadSupplierInvoice = async (file?: File) => {
     if (!file) return;
@@ -140,23 +156,52 @@ const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
       const importedItems: InvoiceItem[] = (Array.isArray(extracted.items) ? extracted.items : []).flatMap((line: any) => {
         const sku = normalizeText(line.sku);
         const name = normalizeText(line.product_name);
-        const product = products.find(candidate =>
-          (sku && normalizeText(candidate.sku) === sku)
-          || [candidate.name, candidate.name_ar].some(productName => normalizeText(productName) === name)
-        );
+        const barcode = normalizeText(line.barcode);
+        const unitLabel = normalizeText(line.unit);
+        const barcodeMatch = barcode ? products.find(candidate =>
+          normalizeText(candidate.barcode) === barcode
+          || candidate.units?.some(unit => normalizeText(unit.barcode) === barcode)
+        ) : undefined;
+        const skuMatch = !barcodeMatch && sku ? products.find(candidate => normalizeText(candidate.sku) === sku) : undefined;
+        const product = barcodeMatch || skuMatch || products.find(candidate => {
+          if (![candidate.name, candidate.name_ar].some(productName => normalizeText(productName) === name)) return false;
+          const candidateUnits = candidate.units ?? [];
+          if (!unitLabel) return candidateUnits.length === 0;
+          return candidateUnits.some(unit => normalizeText(unit.unit_name) === unitLabel);
+        });
         const productUnits = product?.units ?? [];
         const matchedUnit = line.unit
           ? productUnits.find(unit => normalizeText(unit.unit_name) === normalizeText(line.unit))
           : productUnits.length === 1 ? productUnits[0] : undefined;
         const quantity = Number(line.quantity);
         const unitPrice = Number(line.unit_price);
-        if (!product || (product.units?.length && !matchedUnit) || line.quantity == null || line.unit_price == null || !Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(unitPrice) || unitPrice < 0) {
+        if (line.quantity == null || line.unit_price == null || !Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(unitPrice) || unitPrice < 0) {
           unmatchedCount += 1;
           if (line.product_name) unmatchedNames.push(String(line.product_name));
           return [];
         }
 
+        if (!product || (product.units?.length && !matchedUnit) || (line.unit && !matchedUnit)) {
+          unmatchedCount += 1;
+          if (line.product_name) unmatchedNames.push(String(line.product_name));
+          const taxPercent = line.tax_percent != null && Number.isFinite(Number(line.tax_percent))
+            ? Number(line.tax_percent)
+            : 0;
+          const candidate: InvoiceItem = {
+            id: generateId(), product_id: null, product_name: String(line.product_name || ''),
+            product_sku: String(line.sku || ''), stock: 0, quantity, unit_cost: unitPrice,
+            discount_percent: Number(line.discount_percent) || 0, discount_amount: 0,
+            tax_percent: taxPercent, tax_amount: 0, total_cost: 0,
+            barcode: line.barcode || '', unit_label: line.unit || '',
+            suggested_name: line.suggested_name || '',
+            source_product_name: String(line.product_name || ''),
+            create_unit: false,
+          };
+          return [productManager.calculateItemTotals(candidate)];
+        }
+
         const item = productManager.createItemFromProduct(product, language, matchedUnit?.unit_id, undefined, Number(product.stock) || 0);
+        item.barcode = line.barcode || product.barcode || '';
         item.quantity = quantity;
         item.unit_cost = unitPrice;
         item.discount_percent = Number(line.discount_percent) || 0;
@@ -487,12 +532,29 @@ const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
   const isFormValid = PurchaseInvoiceValidator.isFormValid(formData, items);
 
   // ========== Submit Handlers ==========
-  const handleSubmit = async (action: 'save' | 'save_and_new' | 'save_and_print') => {
+  const handleSubmit = async (action: 'save' | 'save_and_new' | 'save_and_print', confirmNewProducts = false) => {
     if (!validateForm()) return;
+
+    const hasNewProducts = items.some(item => !item.product_id);
+    if (hasNewProducts && isEditMode) {
+      toast({
+        title: language === 'ar' ? 'راجع المنتجات الجديدة' : 'Review new products',
+        description: language === 'ar'
+          ? 'إنشاء منتج من بند غير مطابق متاح عند إنشاء فاتورة جديدة فقط. احفظ البنود كفاتورة جديدة.'
+          : 'Creating a product from an unmatched line is available when creating a new invoice. Save these lines in a new invoice.',
+        variant: 'destructive',
+      });
+      return;
+    }
+    if (hasNewProducts && !confirmNewProducts) {
+      setReviewAction(action);
+      setShowNewProductReview(true);
+      return;
+    }
 
     setLoading(true);
 
-    const payload = {
+    const payload: PurchaseInvoicePayload = {
       supplier_id: Number(formData.supplier_id),
       branch_id: formData.branch_id ? Number(formData.branch_id) : null,
       warehouse_id: Number(formData.warehouse_id),
@@ -505,8 +567,9 @@ const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
       paid_amount: formData.paid_amount || 0,
       remaining_amount: remainingAmount,
       treasury_id: formData.treasury_id ? Number(formData.treasury_id) : null,
-      items: productManager.preparePayloadItems(items)
+      items: productManager.preparePayloadItems(items, confirmNewProducts)
     };
+    payload.idempotency_key = getIdempotencyKey();
 
     try {
       let response;
@@ -569,8 +632,10 @@ const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
       // Handle save and new
       if (action === 'save_and_new' && onSaveAndNew) {
         resetForm();
+        idempotencyRef.current = null;
         onSaveAndNew();
       } else {
+        idempotencyRef.current = null;
         onSave();
         onClose();
       }
@@ -1050,6 +1115,75 @@ const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
           onSelectVariant={addVariant}
         />
       )}
+
+      <Dialog open={showNewProductReview} onOpenChange={setShowNewProductReview}>
+        <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>{language === 'ar' ? 'مراجعة المنتجات غير المسجلة' : 'Review unregistered products'}</DialogTitle>
+            <DialogDescription>
+              {language === 'ar'
+                ? `عدد البنود الجديدة: ${items.filter(item => !item.product_id).length}. لن يتم إنشاء أي منتج قبل تأكيدك.`
+                : `${items.filter(item => !item.product_id).length} new line(s). No product is created until you confirm.`}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            {items.map((item, index) => !item.product_id ? (
+              <div key={item.id} className="rounded-md border p-3 space-y-2">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs text-muted-foreground">
+                      {language === 'ar' ? 'الاسم من الفاتورة' : 'Invoice name'}: {item.source_product_name || item.product_name || (language === 'ar' ? 'بدون اسم' : 'Unnamed')}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {[item.barcode && `Barcode: ${item.barcode}`, item.product_sku && `SKU: ${item.product_sku}`, item.unit_label && `${language === 'ar' ? 'الوحدة' : 'Unit'}: ${item.unit_label}`].filter(Boolean).join(' · ')}
+                    </p>
+                  </div>
+                  <span className="shrink-0 text-xs font-medium text-amber-700">
+                    {language === 'ar' ? 'منتج جديد/غير مطابق' : 'New / unmatched'}
+                  </span>
+                </div>
+                <Label htmlFor={`new-product-name-${item.id}`}>{language === 'ar' ? 'الاسم النهائي' : 'Final product name'}</Label>
+                <Input
+                  id={`new-product-name-${item.id}`}
+                  value={item.product_name}
+                  onChange={event => setItems(current => current.map((row, rowIndex) => rowIndex === index ? { ...row, product_name: event.target.value } : row))}
+                  maxLength={255}
+                />
+                {item.suggested_name && item.suggested_name !== item.product_name && (
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="text-muted-foreground">{language === 'ar' ? `اقتراح AI: ${item.suggested_name}` : `AI suggestion: ${item.suggested_name}`}</span>
+                    <Button type="button" size="sm" variant="outline" onClick={() => setItems(current => current.map((row, rowIndex) => rowIndex === index ? { ...row, product_name: item.suggested_name || row.product_name } : row))}>
+                      {language === 'ar' ? 'استخدام الاقتراح' : 'Use suggestion'}
+                    </Button>
+                  </div>
+                )}
+                {!!item.unit_label && (
+                  <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <input type="checkbox" checked={!!item.create_unit} onChange={event => setItems(current => current.map((row, rowIndex) => rowIndex === index ? { ...row, create_unit: event.target.checked } : row))} />
+                    {language === 'ar' ? 'لو المنتج موجود، أضف له الوحدة المكتوبة أعلاه إذا لم تكن مسجلة' : 'If the product already exists, add the invoice unit if it is not configured'}
+                  </label>
+                )}
+              </div>
+            ) : null)}
+          </div>
+          <DialogFooter className="gap-2">
+            <Button type="button" variant="outline" onClick={() => setShowNewProductReview(false)}>
+              {language === 'ar' ? 'رجوع للمراجعة' : 'Back to edit'}
+            </Button>
+            <Button
+              type="button"
+              disabled={items.some(item => !item.product_id && !item.product_name.trim()) || loading}
+              onClick={() => {
+                setShowNewProductReview(false);
+                void handleSubmit(reviewAction, true);
+              }}
+            >
+              {loading ? <Loader2 size={14} className="me-2 animate-spin" /> : <Save size={14} className="me-2" />}
+              {language === 'ar' ? 'إنشاء المنتجات وحفظ الفاتورة' : 'Create products & save invoice'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 };

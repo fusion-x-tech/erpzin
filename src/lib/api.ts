@@ -65,6 +65,7 @@ api.interceptors.request.use(async (config) => {
   }
   const tenantSlug = getTenantSlug();
   if (tenantSlug) config.headers["X-Tenant-Slug"] = tenantSlug;
+  config.headers["Accept-Language"] = localStorage.getItem('injaz-language') || 'en';
 
   console.log("📋 Final Request Headers:", config.headers);
 

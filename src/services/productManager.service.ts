@@ -134,8 +134,8 @@ class ProductManager {
     );
   }
 
-  preparePayloadItems(items: InvoiceItem[]): Array<{
-    product_id: number;
+  preparePayloadItems(items: InvoiceItem[], approveNewProducts = false): Array<{
+    product_id: number | null;
     product_variant_id?: number | null;
     size_id?: number | null;
     quantity: number;
@@ -144,6 +144,10 @@ class ProductManager {
     tax: number;
     unit_id?: number | null;  // غيرنا من product_unit_id لـ unit_id
     color_id?: number | null;
+    barcode?: string;
+    sku?: string;
+    unit_label?: string;
+    new_product?: { approved: boolean; name: string; original_name?: string; barcode?: string; sku?: string; unit?: string; sale_price: number; create_unit: boolean };
   }> {
     return items.map(item => ({
       product_id: item.product_id,
@@ -155,7 +159,22 @@ class ProductManager {
       // PurchaseInvoiceController stores tax as a fixed line amount, not a rate.
       tax: item.tax_amount,
       unit_id: item.product_unit_id || null,
-      color_id: item.color_id || null
+      color_id: item.color_id || null,
+      barcode: item.barcode || undefined,
+      sku: item.product_sku || undefined,
+      unit_label: item.unit_label || undefined,
+      ...(!item.product_id && approveNewProducts ? {
+        new_product: {
+          approved: true,
+          name: item.product_name.trim(),
+          original_name: item.source_product_name || item.product_name,
+          barcode: item.barcode || undefined,
+          sku: item.product_sku || undefined,
+          unit: item.unit_label || undefined,
+          sale_price: 0,
+          create_unit: !!item.create_unit,
+        }
+      } : {})
     }));
   }
 }
