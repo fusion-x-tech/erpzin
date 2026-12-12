@@ -4,6 +4,8 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { useApp } from '@/contexts/AppContext';
 import { useRegionalSettings } from '@/contexts/RegionalSettingsContext';
+import * as LucideIcons from 'lucide-react';
+import { getAllowedPages, PAGES, type UserRole } from '@/config/permissions';
 import MainLayout from '@/components/layout/MainLayout';
 import SalesTrendChart from '@/components/dashboard/SalesTrendChart';
 import CategoryPerformanceChart from '@/components/dashboard/CategoryPerformanceChart';
@@ -12,12 +14,12 @@ import RecentTransactions from '@/components/dashboard/RecentTransactions';
 import { useDashboardData } from '@/hooks/useDashboardData';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { AlertTriangle, ArrowUpRight, BarChart3, Banknote, Boxes, CalendarCheck, CreditCard, Factory, FileText, Landmark, Package, Plus, Receipt, ShoppingCart, TrendingUp, Users, Wallet } from 'lucide-react';
+import { AlertTriangle, ArrowUpRight, BarChart3, Banknote, BriefcaseBusiness, CalendarCheck, CreditCard, Factory, Landmark, Package, Plus, Receipt, ShoppingCart, TrendingUp, Users, Wallet } from 'lucide-react';
 
 const Dashboard: React.FC = () => {
   const navigate = useNavigate();
   const { language } = useLanguage();
-  const { user, enabledModules } = useAuth();
+  const { user, enabledModules, modulesLoading, permissions, permissionsLoading } = useAuth();
   const { currentBranch } = useApp();
   const { formatCurrency } = useRegionalSettings();
   const [from, setFrom] = useState(new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0, 10));
@@ -35,11 +37,58 @@ const Dashboard: React.FC = () => {
   const largestTreasury = [...treasuries].sort((a, b) => Number(b.balance || 0) - Number(a.balance || 0))[0];
   const financial = financialReport?.summary;
 
-  const actions = [
-    { label: ar ? 'فاتورة بيع' : 'Sales invoice', icon: Receipt, route: '/sales' },
-    { label: ar ? 'إضافة منتج' : 'New product', icon: Boxes, route: '/inventory' },
-    { label: ar ? 'مصروف جديد' : 'New expense', icon: Wallet, route: '/finance' },
-    { label: ar ? 'تقرير سريع' : 'Quick report', icon: BarChart3, route: '/reports' },
+  const moduleByPage: Record<string, string> = {
+    automotive: 'automotive_service', inventory: 'inventory', sales: 'sales', purchasing: 'purchasing', finance: 'finance', hr: 'hr', crm: 'crm',
+    whatsapp: 'whatsapp', 'google-integrations': 'google_calendar', calendar: 'google_calendar', tasks: 'google_calendar', reports: 'reports',
+    'employee-financial-reports': 'employee_financial_reports', 'unified-financial-reports': 'reports', 'warehouse-reports': 'warehouse_reports',
+    'inventory-transfer-requests': 'inventory_transfer_requests', industries: 'industries', manufacturing: 'manufacturing', manufacturingSetup: 'manufacturing',
+    productLedger: 'product_ledger', representative: 'representative', projects: 'projects', workflow: 'workflow', settings: 'settings',
+    'access-control': 'access_control', aiAssistant: 'ai_assistant',
+  };
+  const permissionByPage: Record<string, string[]> = {
+    dashboard: ['dashboard.view'], automotive: ['automotive.view', 'automotive.reports.view'], inventory: ['inventory.view'], sales: ['sales.view'], pos: ['sales.view'],
+    posreturn: ['sales.pos_return.view'], purchasing: ['purchasing.view'], finance: ['finance.view', 'currency.view', 'tax.view', 'treasury.view', 'bank.view'],
+    hr: ['hr.view'], crm: ['crm.view'], reports: ['reports.view'], 'unified-financial-reports': ['reports.view'],
+    'employee-financial-reports': ['employee_financial_reports.view', 'reports.view', 'hr.view'], projects: ['projects.view'], manufacturing: ['manufacturing.view'],
+    'access-control': ['access_control.view'], aiAssistant: ['ai_assistant.view'],
+  };
+  const rolePages = getAllowedPages(user?.role as UserRole | undefined);
+  const permissionPages = PAGES.filter((page) => {
+    if (user?.super_admin || user?.role?.toLowerCase() === 'admin' || permissionsLoading || permissions.length === 0) return true;
+    const required = permissionByPage[page.id] || [];
+    return required.length === 0 || permissions.includes('*') || required.some((permission) => permissions.includes(permission)) ||
+      (page.id === 'access-control' && permissions.includes('roles.manage'));
+  });
+  const visiblePages = user ? Array.from(new Map([...rolePages, ...permissionPages].map((page) => [page.id, page])).values()).filter((page) => {
+    if (page.id === 'dashboard' || (page.id === 'access-control' && !user.super_admin && user.role?.toLowerCase() !== 'admin')) return false;
+    if (user.super_admin) return true;
+    if (['manufacturing', 'manufacturingSetup'].includes(page.id) && user.business_type !== 'manufacturing') return false;
+    if (page.id === 'projects' && user.business_type !== 'contracting') return false;
+    const module = moduleByPage[page.id];
+    if (modulesLoading) return !module;
+    return !module || enabledModules.includes(module);
+  }) : [];
+  const pagesById = new Map(visiblePages.map((page) => [page.id, page]));
+  const launcherGroups = [
+    { title: ar ? 'التشغيل والمبيعات' : 'Operations & Sales', ids: ['pos', 'posreturn', 'sales', 'purchasing', 'inventory', 'inventory-transfer-requests', 'automotive', 'manufacturing', 'manufacturingSetup', 'industries'] },
+    { title: ar ? 'العملاء وفريق العمل' : 'Customers & Team', ids: ['crm', 'representative', 'hr', 'projects', 'tasks', 'calendar', 'whatsapp', 'google-integrations'] },
+    { title: ar ? 'المالية والتقارير' : 'Finance & Reports', ids: ['finance', 'reports', 'unified-financial-reports', 'employee-financial-reports', 'warehouse-reports', 'productLedger'] },
+    { title: ar ? 'إدارة النظام' : 'Workspace & Admin', ids: ['workflow', 'aiAssistant', 'my-access', 'access-control', 'settings'] },
+  ].map((group) => ({ ...group, pages: group.ids.map((id) => pagesById.get(id)).filter((page) => page !== undefined) }))
+    .filter((group) => group.pages.length > 0);
+  const LauncherIcon = ({ name }: { name: string }) => {
+    const icons = LucideIcons as unknown as Record<string, React.ComponentType<{ className?: string }>>;
+    const Icon = icons[name] || BriefcaseBusiness;
+    return <Icon className="h-7 w-7" />;
+  };
+  const canOpen = (path: string) => visiblePages.some((page) => page.path === path);
+  const tileAccents = [
+    'bg-sky-50 text-sky-700 group-hover:bg-sky-600 group-hover:text-white dark:bg-sky-950/60 dark:text-sky-300',
+    'bg-violet-50 text-violet-700 group-hover:bg-violet-600 group-hover:text-white dark:bg-violet-950/60 dark:text-violet-300',
+    'bg-emerald-50 text-emerald-700 group-hover:bg-emerald-600 group-hover:text-white dark:bg-emerald-950/60 dark:text-emerald-300',
+    'bg-amber-50 text-amber-700 group-hover:bg-amber-500 group-hover:text-white dark:bg-amber-950/60 dark:text-amber-300',
+    'bg-rose-50 text-rose-700 group-hover:bg-rose-600 group-hover:text-white dark:bg-rose-950/60 dark:text-rose-300',
+    'bg-cyan-50 text-cyan-700 group-hover:bg-cyan-600 group-hover:text-white dark:bg-cyan-950/60 dark:text-cyan-300',
   ];
 
   const kpis = [
@@ -65,16 +114,35 @@ const Dashboard: React.FC = () => {
             <p className="dashboard-muted">{currentBranch ? (ar ? `أنت تتابع ${currentBranch.name_ar || currentBranch.name}` : `Monitoring ${currentBranch.name}`) : (ar ? 'بيانات المؤسسة الحالية — كل الفروع' : 'Current tenant — all branches')}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" onClick={() => navigate('/reports')} className="dashboard-outline-button"><BarChart3 className="me-2 h-4 w-4" />{ar ? 'مركز التقارير' : 'Reports hub'}</Button>
-            <Button onClick={() => navigate('/pos')} className="dashboard-primary-button"><Plus className="me-2 h-4 w-4" />{ar ? 'بدء عملية بيع' : 'Start sale'}</Button>
+            {canOpen('/reports') && <Button variant="outline" onClick={() => navigate('/reports')} className="dashboard-outline-button"><BarChart3 className="me-2 h-4 w-4" />{ar ? 'مركز التقارير' : 'Reports hub'}</Button>}
+            {canOpen('/pos') && <Button onClick={() => navigate('/pos')} className="dashboard-primary-button"><Plus className="me-2 h-4 w-4" />{ar ? 'بدء عملية بيع' : 'Start sale'}</Button>}
           </div>
         </section>
 
-        <section className="dashboard-command-grid">
-          <div className="dashboard-section-label">{ar ? 'إجراءات متكررة' : 'Frequent actions'}</div>
-          <div className="dashboard-actions">
-            {actions.map(({ label, icon: Icon, route }) => <button key={route} type="button" onClick={() => navigate(route)} className="dashboard-action"><span className="dashboard-action-icon"><Icon className="h-4 w-4" /></span><span>{label}</span><ArrowUpRight className="ms-auto h-4 w-4 opacity-45" /></button>)}
+        <section className="space-y-5" aria-label={ar ? 'اختصارات التطبيقات' : 'Application shortcuts'}>
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <div>
+              <p className="dashboard-eyebrow">{ar ? 'ابدأ من هنا' : 'GET STARTED'}</p>
+              <h2 className="mt-1 text-xl font-bold tracking-tight">{ar ? 'اختصارات التطبيقات' : 'Applications'}</h2>
+            </div>
+            <p className="text-sm text-muted-foreground">{ar ? 'اختار القسم اللي عايز تشتغل عليه' : 'Choose a section to get to work'}</p>
           </div>
+          {launcherGroups.map((group) => (
+            <div key={group.title} className="space-y-3">
+              <h3 className="border-s-2 border-primary ps-3 text-sm font-semibold text-muted-foreground">{group.title}</h3>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
+                {group.pages.map((page, index) => (
+                  <button key={page.id} type="button" onClick={() => navigate(page.path)} className="group relative flex min-h-32 flex-col items-center justify-center gap-3 rounded-2xl border bg-card px-3 py-4 text-center shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
+                    <span className={`grid h-14 w-14 place-items-center rounded-2xl transition-colors duration-200 ${tileAccents[index % tileAccents.length]}`}>
+                      <LauncherIcon name={page.icon} />
+                    </span>
+                    <span className="line-clamp-2 text-sm font-semibold leading-snug">{ar ? page.labelAr : page.label}</span>
+                    <ArrowUpRight className="absolute end-3 top-3 h-4 w-4 text-muted-foreground/50 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-primary" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
         </section>
 
         <section className="flex flex-wrap items-end gap-3 rounded-xl border bg-card p-4 shadow-sm">
