@@ -80,7 +80,8 @@ const POSVariantSelector: React.FC<POSVariantSelectorProps> = ({
   const availableSizes = useMemo(() => {
     if (!product.units) return [];
     return product.units.map(unit => ({
-      id: unit.unit_id,
+      // The API invoice endpoint expects product_units.id, not units.id.
+      id: unit.id,
       name: unit.unit_name,
       label: unit.unit_name
     }));
@@ -93,7 +94,8 @@ const POSVariantSelector: React.FC<POSVariantSelectorProps> = ({
     if (!unit) return [];
     
     return unit.colors.map(color => ({
-      id: color.color_id,
+      // The API invoice endpoint expects colors.id, not the catalog mapping id.
+      id: color.id,
       name: color.color,
       stock: color.stock,
       hexCode: color.hex_code || getColorHex(color.color) // ✅ استخدم hex_code من API
@@ -110,8 +112,8 @@ const POSVariantSelector: React.FC<POSVariantSelectorProps> = ({
     // ✅ لو مختارش لون، نستخدم أول لون (أو نستخدم بيانات بدون لون)
     if (!selectedColor) {
       return {
-        unitId: unit.unit_id,
-        colorId: unit.colors[0]?.color_id || 0,
+        unitId: unit.id,
+        colorId: unit.colors[0]?.id || 0,
         price: parseFloat(unit.sell_price || '0'),
         stock: unit.colors.reduce((sum, color) => sum + color.stock, 0), // مجموع المخزون لكل الألوان
         sku: unit.barcode || product.sku
@@ -123,8 +125,8 @@ const POSVariantSelector: React.FC<POSVariantSelectorProps> = ({
     if (!color) return null;
     
     return {
-      unitId: unit.unit_id,
-      colorId: color.color_id,
+      unitId: unit.id,
+      colorId: color.id,
       price: parseFloat(unit.sell_price || '0'),
       stock: color.stock,
       sku: unit.barcode || product.sku
