@@ -8,6 +8,7 @@ import CategoryManager from '@/components/inventory/CategoryManager';
 import ProductList, { Product, transformApiProduct } from '@/components/inventory/ProductList';
 import ProductForm, { ProductFormData } from '@/components/inventory/ProductForm';
 import ProductVariantsModal from '@/components/inventory/ProductVariantsModal';
+import QuickProductEditDialog from '@/components/inventory/QuickProductEditDialog';
 import { BarcodeScanner, BarcodeLabelPrinter } from '@/components/inventory/BarcodeSystem';
 import BarcodePrintingCenter from '@/components/inventory/BarcodePrintingCenter';
 import StockTransfer from '@/components/inventory/StockTransfer';
@@ -24,7 +25,7 @@ import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Card, CardContent } from '@/components/ui/card';
-import { Plus, Search, Package, ArrowRightLeft, Bell, ClipboardList, Palette, Filter, X, Tag, Gift, CarFront, FileSpreadsheet } from 'lucide-react';
+import { Plus, Search, Package, ArrowRightLeft, Bell, ClipboardList, Palette, Filter, X, Tag, Gift, CarFront, FileSpreadsheet, SlidersHorizontal } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { toast } from '@/hooks/use-toast';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -244,6 +245,7 @@ const Inventory: React.FC = () => {
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [showProductForm, setShowProductForm] = useState(false);
+  const [showQuickProductEdit, setShowQuickProductEdit] = useState(false);
   const [editProduct, setEditProduct] = useState<ProductFormData | null>(null);
   const [showBarcodeScanner, setShowBarcodeScanner] = useState(false);
   const [showBarcodePrinter, setShowBarcodePrinter] = useState(false);
@@ -1067,12 +1069,20 @@ const Inventory: React.FC = () => {
           }
           icon={<Package className="h-5 w-5" />}
           actions={
-            <Button onClick={activeTab === 'materials' && isManufacturingBusiness ? handleAddMaterial : handleAddProduct} className="rounded-lg">
-              <Plus size={16} className="me-2" />
-              {language === 'ar'
-                ? activeTab === 'materials' ? 'إضافة خامة' : 'إضافة منتج'
-                : activeTab === 'materials' ? 'Add material' : 'Add product'}
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              {activeTab === 'products' && (
+                <Button type="button" variant="outline" className="rounded-lg" onClick={() => setShowQuickProductEdit(true)}>
+                  <SlidersHorizontal size={16} className="me-2" />
+                  {language === 'ar' ? 'تحديث سريع' : 'Quick update'}
+                </Button>
+              )}
+              <Button onClick={activeTab === 'materials' && isManufacturingBusiness ? handleAddMaterial : handleAddProduct} className="rounded-lg">
+                <Plus size={16} className="me-2" />
+                {language === 'ar'
+                  ? activeTab === 'materials' ? 'إضافة خامة' : 'إضافة منتج'
+                  : activeTab === 'materials' ? 'Add material' : 'Add product'}
+              </Button>
+            </div>
           }
         />
 
@@ -1410,6 +1420,16 @@ const Inventory: React.FC = () => {
         isLoadingBranches={loadingBranches}
         isLoadingWarehouses={loadingWarehouses}
         isLoadingCategories={categoriesLoading}
+      />
+
+      <QuickProductEditDialog
+        open={showQuickProductEdit}
+        onOpenChange={setShowQuickProductEdit}
+        language={language}
+        onSaved={() => {
+          void refetch();
+          void queryClient.invalidateQueries({ queryKey: ['inventory-products'] });
+        }}
       />
 
       <BarcodeScanner
