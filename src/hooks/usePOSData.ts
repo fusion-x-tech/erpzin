@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import api from '@/lib/api';
 import { toast } from '@/hooks/use-toast';
 import { useApp } from '@/contexts/AppContext';
+import { useAuth } from '@/contexts/AuthContext';
 import { useEffect, useState } from 'react';
 import {
   saveProductsOffline,
@@ -199,6 +200,9 @@ export const useCategories = () => {
 // ========== Products Hook with Offline Support ==========
 export const useProducts = (categoryId?: string | null) => {
   const { userBranch, currentBranch } = useApp();
+  const { user } = useAuth();
+  const isAdmin = Boolean(user?.super_admin)
+    || ['admin', 'administrator', 'tenant_admin', 'company_admin'].includes(String(user?.role || '').toLowerCase());
   const [isOfflineMode, setIsOfflineMode] = useState(!navigator.onLine);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [offlineProducts, setOfflineProducts] = useState<any[]>([]);
@@ -303,14 +307,22 @@ export const useProducts = (categoryId?: string | null) => {
           return offline;
         }
 
-        toast({
-          title: 'خطأ في جلب المنتجات',
-          variant: 'destructive'
-        });
+        const status = (error as any)?.response?.status;
+        if (isAdmin && (status === 403 || status === 422)) {
+          toast({
+            title: 'أنت داخل بحساب أدمن',
+            description: 'تأكد من اختيار الفرع لعرض منتجاته.',
+          });
+        } else {
+          toast({
+            title: 'خطأ في جلب المنتجات',
+            variant: 'destructive'
+          });
+        }
         return [];
       }
     },
-    enabled: !isOfflineMode,
+    enabled: !isOfflineMode && Boolean(userBranch?.id || currentBranch?.id),
   });
 
   if (isOfflineMode) {

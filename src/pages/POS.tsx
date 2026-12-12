@@ -12,7 +12,7 @@ import {
   Search, Barcode, Home, LogOut, Loader2, Crown, Clock, User,
   Truck, RotateCcw, DollarSign, Building2, Wifi, WifiOff, RefreshCw,
   ShoppingBag, AlertCircle, CheckCircle2, Wallet,
-  UserCheck, Share2
+  UserCheck, Share2, Menu
 } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -20,6 +20,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { toast } from '@/hooks/use-toast';
 import { useCategories, useProducts, useProductByBarcode, Product } from '@/hooks/usePOSData';
 import { useNavigate } from 'react-router-dom';
+import Sidebar from '@/components/layout/Sidebar';
+import { SidebarProvider } from '@/contexts/SidebarContext';
 import POSProductGrid from '@/components/pos/POSProductGrid';
 import POSCart from '@/components/pos/POSCart';
 import POSPaymentModal from '@/components/pos/POSPaymentModal';
@@ -216,6 +218,8 @@ const POS: React.FC = () => {
 
   // ==================== States ====================
   const [searchQuery, setSearchQuery] = useState('');
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [mobilePanel, setMobilePanel] = useState<'products' | 'cart'>('products');
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [servicesOnly, setServicesOnly] = useState(false);
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
@@ -301,6 +305,22 @@ const POS: React.FC = () => {
     || ['admin', 'administrator', 'tenant_admin', 'company_admin'].includes(String(user?.role || '').toLowerCase())
     || permissions.includes('*')
     || permissions.includes('sales.pos_discount.apply');
+
+  const handleMobileNavigate = (item: string) => {
+    const routes: Record<string, string> = {
+      dashboard: '/dashboard', pos: '/pos', inventory: '/inventory', sales: '/sales',
+      purchasing: '/purchasing', finance: '/finance', hr: '/hr', crm: '/crm',
+      whatsapp: '/whatsapp', 'google-integrations': '/google-integrations', calendar: '/calendar',
+      tasks: '/tasks', reports: '/reports', 'employee-financial-reports': '/employee-financial-reports',
+      'unified-financial-reports': '/unified-financial-reports', 'warehouse-reports': '/warehouse-reports',
+      automotive: '/automotive', settings: '/settings', 'access-control': '/access-control',
+      'my-access': '/my-access', 'super-admin': '/super-admin', posreturn: '/POSRetrun',
+      manufacturing: '/manufacturing', manufacturingSetup: '/manufacturing/setup',
+      productLedger: '/product-ledger', representative: '/representative', projects: '/projects', workflow: '/workflow',
+    };
+    navigate(routes[item] || '/dashboard');
+    setMobileNavOpen(false);
+  };
 
   useEffect(() => {
     if (!canManagePosDiscounts) {
@@ -1305,12 +1325,18 @@ const POS: React.FC = () => {
 
   // ==================== Render ====================
   return (
+    <SidebarProvider>
     <TooltipProvider delayDuration={300}>
       <div className="pos-screen h-dvh flex flex-col bg-slate-50 overflow-hidden">
+        {mobileNavOpen && <button type="button" aria-label={language === 'ar' ? 'إغلاق القائمة' : 'Close navigation'} className="fixed inset-0 z-40 bg-slate-950/50 backdrop-blur-[1px] md:hidden" onClick={() => setMobileNavOpen(false)} />}
+        <div className="md:hidden"><Sidebar activeItem="pos" onNavigate={handleMobileNavigate} mobileOpen={mobileNavOpen} onClose={() => setMobileNavOpen(false)} /></div>
         {/* POS Header */}
         <header className="flex flex-col gap-2 bg-gradient-to-r from-slate-950 via-slate-900 to-slate-800 px-3 py-2 lg:px-5 flex-shrink-0 shadow-sm">
           <div className="flex w-full items-center justify-between gap-3 min-w-0 flex-wrap">
-            <div className="flex items-center gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <Button type="button" variant="ghost" size="icon" className="h-10 w-10 shrink-0 text-white hover:bg-white/10 md:hidden" onClick={() => setMobileNavOpen(true)} aria-label={language === 'ar' ? 'فتح القائمة' : 'Open navigation'}>
+                <Menu className="h-5 w-5" />
+              </Button>
               <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 text-cyan-200 ring-1 ring-white/10">
                 <ShoppingBag className="h-5 w-5" />
               </span>
@@ -1581,11 +1607,20 @@ const POS: React.FC = () => {
         </header>
 
         {/* Main Content */}
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div className="grid grid-cols-2 gap-2 px-3 pt-2 lg:hidden">
+          <Button type="button" variant={mobilePanel === 'products' ? 'default' : 'outline'} className="h-11 rounded-xl" onClick={() => setMobilePanel('products')} aria-pressed={mobilePanel === 'products'}>
+            {language === 'ar' ? 'المنتجات' : 'Products'}
+          </Button>
+          <Button type="button" variant={mobilePanel === 'cart' ? 'default' : 'outline'} className="h-11 rounded-xl" onClick={() => setMobilePanel('cart')} aria-pressed={mobilePanel === 'cart'}>
+            {language === 'ar' ? 'السلة' : 'Cart'}{cartItems.length > 0 ? ` (${cartItems.length})` : ''}
+          </Button>
+        </div>
         <div className={cn(
-          "flex-1 min-h-0 flex flex-col gap-3 overflow-hidden p-3 lg:p-4",
+          "flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-3 lg:p-4",
           language === 'ar' ? "lg:flex-row-reverse" : "lg:flex-row"
         )}>
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white/70 p-3 shadow-sm">
+          <div className={cn("min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white/70 p-3 shadow-sm", mobilePanel === 'products' ? 'flex' : 'hidden lg:flex')}>
             <div className="space-y-3 mb-3 flex-shrink-0 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-sm">
               <div className="relative flex flex-wrap gap-2">
                 <div className="relative min-w-0 flex-1 basis-full sm:basis-auto">
@@ -1735,7 +1770,7 @@ const POS: React.FC = () => {
             </div>
           </div>
 
-          <div className="h-[42vh] min-h-[240px] max-h-[48vh] w-full flex-shrink-0 lg:h-full lg:max-h-none lg:min-h-0 lg:w-[clamp(320px,31vw,400px)]">
+          <div className={cn("min-h-0 w-full flex-1 lg:h-full lg:max-h-none lg:min-h-0 lg:flex-none lg:w-[clamp(320px,31vw,400px)]", mobilePanel === 'cart' ? 'flex' : 'hidden lg:block')}>
             <POSCart
               items={cartItems}
               onUpdateQuantity={updateQuantity}
@@ -1753,6 +1788,7 @@ const POS: React.FC = () => {
               onExtraChargeChange={setExtraCharge}
             />
           </div>
+        </div>
         </div>
 
         <POSShortcutsBar
@@ -2128,6 +2164,7 @@ const POS: React.FC = () => {
         )}
       </div>
     </TooltipProvider>
+    </SidebarProvider>
   );
 };
 
