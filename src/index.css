@@ -967,3 +967,140 @@
 @media (prefers-reduced-motion: reduce) {
   .marketing-shell *, .marketing-shell *::before, .marketing-shell *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+
+/* Fusion X ERP — unified production design layer */
+:root {
+  --erp-ink: #102a43;
+  --erp-ink-soft: #486581;
+  --erp-canvas: #f4f7fa;
+  --erp-line: #d9e2ec;
+  --erp-teal: #0f766e;
+  --erp-teal-bright: #14b8a6;
+  --erp-amber: #d97706;
+}
+
+body {
+  background: var(--erp-canvas);
+}
+
+.app-shell {
+  background: var(--erp-canvas) !important;
+}
+
+.app-main {
+  background: linear-gradient(180deg, #f7fafc 0%, var(--erp-canvas) 100%) !important;
+  scrollbar-gutter: stable;
+}
+
+.app-header {
+  min-height: 4.25rem;
+  border-bottom: 1px solid var(--erp-line);
+  background: rgb(255 255 255 / 0.94) !important;
+  backdrop-filter: blur(14px);
+}
+
+.app-sidebar {
+  background: #102a43 !important;
+  border-inline-end: 0 !important;
+  box-shadow: 14px 0 35px rgb(16 42 67 / 0.1) !important;
+}
+
+.app-sidebar .sidebar-item {
+  color: #bcccdc !important;
+  border-color: transparent !important;
+}
+
+.app-sidebar .sidebar-item:hover {
+  background: rgb(255 255 255 / 0.08) !important;
+  color: #fff !important;
+}
+
+.app-sidebar .sidebar-item-active {
+  background: linear-gradient(90deg, rgb(20 184 166 / 0.26), rgb(20 184 166 / 0.08)) !important;
+  border-color: rgb(94 234 212 / 0.2) !important;
+  color: #99f6e4 !important;
+  box-shadow: inset -3px 0 0 var(--erp-teal-bright) !important;
+}
+
+.app-sidebar .border-sidebar-border {
+  border-color: rgb(255 255 255 / 0.1) !important;
+}
+
+.app-main .card-elevated,
+.app-main [class*="rounded-lg"][class*="border"],
+.app-main [class*="rounded-xl"][class*="border"],
+.app-main [class*="rounded-2xl"][class*="border"] {
+  border-color: var(--erp-line);
+  box-shadow: 0 1px 2px rgb(16 42 67 / 0.04), 0 8px 24px rgb(16 42 67 / 0.025);
+}
+
+.app-main h1,
+.app-main h2,
+.app-main h3,
+.app-main h4 {
+  color: var(--erp-ink);
+}
+
+.app-main input,
+.app-main textarea,
+.app-main select,
+.app-main [data-radix-select-trigger] {
+  border-color: var(--erp-line);
+  background: #fff;
+}
+
+.app-main button:not([role="switch"]):not([data-state]),
+.app-main [role="button"] {
+  font-weight: 600;
+}
+
+.app-main table {
+  overflow: hidden;
+  border: 1px solid var(--erp-line);
+  border-radius: .85rem;
+  background: #fff;
+}
+
+.app-main thead tr {
+  background: #f0f4f8;
+}
+
+.app-main thead th {
+  color: var(--erp-ink-soft);
+  letter-spacing: .02em;
+  text-transform: none;
+}
+
+.app-main tbody tr:hover {
+  background: #f7fafc;
+}
+
+/* Manufacturing workspace */
+.manufacturing-workspace .module-header,
+.manufacturing-page .module-header {
+  margin-bottom: 1.25rem;
+}
+
+.manufacturing-workspace .kpi-card,
+.manufacturing-page .kpi-card {
+  border-color: var(--erp-line);
+  background: #fff;
+  box-shadow: 0 8px 24px rgb(16 42 67 / 0.05);
+}
+
+.manufacturing-workspace [data-state="active"],
+.manufacturing-page [data-state="active"] {
+  color: var(--erp-teal);
+}
+
+@media (max-width: 767px) {
+  .app-main {
+    padding-inline: .875rem !important;
+    padding-block: 1rem !important;
+  }
+
+  .app-header {
+    min-height: 3.75rem;
+  }
+}
