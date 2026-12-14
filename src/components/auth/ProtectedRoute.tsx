@@ -3,6 +3,7 @@ import React from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { canAccessPage, getAllowedPages } from '@/config/permissions';
+import type { UserRole } from '@/config/permissions';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -12,7 +13,7 @@ interface ProtectedRouteProps {
 
 // دالة لتحديد الصفحة الافتراضية بناءً على دور المستخدم
 const getDefaultRoute = (role: string): string => {
-  const allowedPages = getAllowedPages(role as any);
+  const allowedPages = getAllowedPages(role as UserRole);
   const roleRoutes: Record<string, string> = {
     cashier: '/pos',
     sales: '/sales',
@@ -75,7 +76,7 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children }) => {
     '/dashboard': ['dashboard.view'], '/automotive': ['automotive.view', 'automotive.reports.view'], '/inventory': ['inventory.view'], '/sales': ['sales.view'],
     '/pos': ['sales.view'], '/POSRetrun': ['sales.pos_return.view'], '/purchasing': ['purchasing.view'], '/finance': ['finance.view', 'currency.view', 'tax.view', 'treasury.view', 'bank.view'],
     '/hr': ['hr.view'], '/crm': ['crm.view'], '/reports': ['reports.view'], '/employee-financial-reports': ['employee_financial_reports.view', 'reports.view', 'hr.view'], '/inventory-transfer-requests': ['inventory.transfer_requests.view'],
-    '/projects': ['projects.view'], '/manufacturing': ['manufacturing.view'],
+    '/projects': ['projects.view'], '/manufacturing': ['manufacturing.view'], '/manufacturing/setup': ['manufacturing.view'],
     '/access-control': ['access_control.view'], '/ai-assistant': ['ai_assistant.view'],
   };
   const permissionKeys = pagePermission[location.pathname] || [];
@@ -92,7 +93,7 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children }) => {
     '/inventory-transfer-requests': 'inventory_transfer_requests',
     '/industries': 'industries',
     '/manufacturing': 'manufacturing',
-    '/manufacturing/setup': 'manufacturing_setup',
+    '/manufacturing/setup': 'manufacturing',
     '/product-ledger': 'product_ledger',
     '/representative': 'representative',
     '/projects': 'projects',
@@ -132,7 +133,7 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children }) => {
   // the role shared by other employees.
   const roleOrPermissionAccess = permissionKeys.length > 0
     ? permissionAccess
-    : canAccessPage(normalizedRole as any, location.pathname);
+    : canAccessPage(normalizedRole as UserRole, location.pathname);
   const hasAccess = isAdmin || isAccessManager || (permissions.length > 0 && roleOrPermissionAccess);
 
   // إذا لم يكن لديه صلاحية

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, Factory, Plus, Save, Settings2, X } from 'lucide-react';
+import { Archive, Factory, Plus, Save, Settings2, X, ClipboardList, Wrench, Boxes } from 'lucide-react';
 import { toast } from 'sonner';
 import MainLayout from '@/components/layout/MainLayout';
 import { useApp } from '@/contexts/AppContext';
@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import api from '@/lib/api';
 
 type ApiError = { response?: { data?: { message?: string; errors?: Record<string, string[]> } } };
@@ -60,6 +61,13 @@ type BomForm = {
   items: BomItem[];
 };
 type EquipmentForm = { code: string; name: string; status: string; hourly_rate: string; notes: string };
+type ReportSummary = { scrap_quantity?: number; stop_events?: number; stop_minutes?: number; inspection_count?: number; rejected_inspections?: number; rework_inspections?: number };
+type ManufacturingReports = {
+  summary?: ReportSummary;
+  scrap?: Array<{ id: number; order?: { order_number?: string }; product?: { name?: string }; quantity?: number; operation?: { name?: string }; reason?: string | null }>;
+  stops?: Array<{ id: number; order?: { order_number?: string }; created_at?: string; reason?: string | null; duration_minutes?: number; still_stopped?: boolean }>;
+  quality?: Array<{ id: number; order?: { order_number?: string }; operation?: { name?: string }; result: string; quantity?: number; reason?: string | null }>;
+};
 const emptyProducts: Product[] = [];
 const emptyBoms: Bom[] = [];
 const emptyEquipmentList: Equipment[] = [];
@@ -110,6 +118,7 @@ export default function ManufacturingSetup() {
   const [equipmentForm, setEquipmentForm] = useState<EquipmentForm>(emptyEquipment);
   const [editingBomId, setEditingBomId] = useState<number | null>(null);
   const [editingEquipmentId, setEditingEquipmentId] = useState<number | null>(null);
+  const [archiveTarget, setArchiveTarget] = useState<{ kind: 'bom' | 'equipment'; id: number; label: string } | null>(null);
 
   const productsQuery = useQuery<Product[]>({
     queryKey: ['manufacturing-setup-products'],
@@ -126,13 +135,13 @@ export default function ManufacturingSetup() {
     queryKey: ['manufacturing-v2-boms'],
     queryFn: async () => (await api.get('/manufacturing/v2/boms', { params: { per_page: 200 } })).data.data,
   });
-  const reportsQuery = useQuery({
+  const reportsQuery = useQuery<ManufacturingReports>({
     queryKey: ['manufacturing-v2-reports'],
     queryFn: async () => (await api.get('/manufacturing/v2/reports')).data.data,
   });
   const equipmentQuery = useQuery<Equipment[]>({
     queryKey: ['manufacturing-v2-equipment'],
-    queryFn: async () => (await api.get('/manufacturing/v2/equipment', { params: { per_page: 200 } })).data.data,
+    queryFn: async () => (await api.get('/manufacturing/v2/equipment', { params: { per_page: 500 } })).data.data,
   });
   const products = productsQuery.data ?? emptyProducts;
   const boms = bomsQuery.data ?? emptyBoms;
@@ -297,16 +306,17 @@ export default function ManufacturingSetup() {
     && bomForm.version.trim()
     && Number(bomForm.yield_quantity) > 0
     && bomForm.items.length > 0
-    && bomForm.items.every((item) => item.component_product_id && Number(item.quantity) > 0),
+    && (!bomForm.effective_from || !bomForm.effective_to || bomForm.effective_to >= bomForm.effective_from)
+    && bomForm.items.every((item) => item.component_product_id && Number.isFinite(Number(item.quantity)) && Number(item.quantity) > 0 && Number.isFinite(Number(item.scrap_percent || 0)) && Number(item.scrap_percent || 0) >= 0 && Number(item.scrap_percent || 0) <= 100),
   );
-  const equipmentFormValid = Boolean(equipmentForm.code.trim() && equipmentForm.name.trim());
+  const equipmentFormValid = Boolean(equipmentForm.code.trim() && equipmentForm.name.trim() && Number.isFinite(Number(equipmentForm.hourly_rate)) && Number(equipmentForm.hourly_rate) >= 0);
 
   return (
     <MainLayout activeItem="manufacturing">
-      <div className="space-y-6 p-2" dir="rtl">
-        <section className="rounded-2xl bg-gradient-to-l from-[#101a3b] via-[#172554] to-[#7c3aed] p-6 text-white">
+      <div className="mx-auto max-w-[1600px] space-y-6 p-3 sm:p-5 lg:p-6" dir="rtl">
+        <section className="rounded-2xl border border-violet-900/10 bg-gradient-to-l from-slate-950 via-[#172554] to-violet-800 p-5 text-white shadow-lg shadow-violet-950/10 sm:p-7">
           <div className="flex items-center gap-3">
-            <Settings2 size={32} />
+            <span className="rounded-xl bg-white/10 p-3"><Settings2 size={26} /></span>
             <div>
               <h1 className="text-2xl font-extrabold">إعدادات التصنيع</h1>
               <p className="text-violet-100">المخزون/المنتجات هو مصدر الخامات والوحدات والمقاسات والألوان؛ هنا تُحدد الكميات والهالك والمراحل فقط.</p>
@@ -314,26 +324,26 @@ export default function ManufacturingSetup() {
           </div>
         </section>
 
-        <Card>
-          <CardHeader><CardTitle className="flex items-center justify-between"><span>تقارير التصنيع: الهالك والتوقف والجودة</span><Button variant="outline" size="sm" onClick={() => void reportsQuery.refetch()}>تحديث التقارير</Button></CardTitle></CardHeader>
+        <Card className="overflow-hidden border-slate-200/80 shadow-sm">
+          <CardHeader className="border-b bg-gradient-to-l from-amber-50/70 to-background"><CardTitle className="flex items-center justify-between gap-3"><span className="flex items-center gap-2"><ClipboardList size={19} className="text-amber-700" />تقارير التصنيع: الهالك والتوقف والجودة</span><Button variant="outline" size="sm" onClick={() => void reportsQuery.refetch()}>تحديث التقارير</Button></CardTitle></CardHeader>
           <CardContent className="space-y-4">
             {reportsQuery.isLoading ? <p>جارٍ تحميل التقارير...</p> : reportsQuery.isError ? <p className="text-destructive">تعذر تحميل تقارير التصنيع.</p> : <>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
                 {[["كمية الهالك", reportsQuery.data?.summary?.scrap_quantity ?? 0], ["أوامر التوقف", reportsQuery.data?.summary?.stop_events ?? 0], ["دقائق التوقف", reportsQuery.data?.summary?.stop_minutes ?? 0], ["الفحوص", reportsQuery.data?.summary?.inspection_count ?? 0], ["مرفوض", reportsQuery.data?.summary?.rejected_inspections ?? 0], ["إعادة تشغيل", reportsQuery.data?.summary?.rework_inspections ?? 0]].map(([label, value]) => <div key={String(label)} className="rounded-lg border bg-muted/30 p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="text-xl font-bold">{value}</p></div>)}
               </div>
               <div className="grid gap-4 lg:grid-cols-3">
-                <div className="space-y-2"><h3 className="font-semibold">أحدث الهالك</h3>{reportsQuery.data?.scrap?.slice(0, 8).map((row: any) => <div key={row.id} className="rounded border p-2 text-sm"><b>{row.order?.order_number}</b> · {row.product?.name} · {row.quantity}<p className="text-xs text-muted-foreground">{row.operation?.name || 'بدون مرحلة'} · {row.reason || 'بدون سبب'}</p></div>)}{!reportsQuery.data?.scrap?.length && <p className="text-xs text-muted-foreground">لا توجد سجلات هالك بعد.</p>}</div>
-                <div className="space-y-2"><h3 className="font-semibold">أحدث التوقفات</h3>{reportsQuery.data?.stops?.slice(0, 8).map((row: any) => <div key={row.id} className="rounded border p-2 text-sm"><b>{row.order?.order_number}</b> · {row.created_at}<p className="text-xs text-muted-foreground">{row.reason || 'بدون سبب مسجل'} · {row.duration_minutes} دقيقة{row.still_stopped ? ' (ما زال متوقفًا)' : ''}</p></div>)}{!reportsQuery.data?.stops?.length && <p className="text-xs text-muted-foreground">لا توجد توقفات مسجلة.</p>}</div>
-                <div className="space-y-2"><h3 className="font-semibold">أحدث فحوص الجودة</h3>{reportsQuery.data?.quality?.slice(0, 8).map((row: any) => <div key={row.id} className="rounded border p-2 text-sm"><b>{row.order?.order_number}</b> · {row.operation?.name || 'فحص نهائي'} · {row.result} · {row.quantity}<p className="text-xs text-muted-foreground">{row.reason || '—'}</p></div>)}{!reportsQuery.data?.quality?.length && <p className="text-xs text-muted-foreground">لا توجد فحوص مسجلة.</p>}</div>
+                <div className="space-y-2"><h3 className="font-semibold">أحدث الهالك</h3>{reportsQuery.data?.scrap?.slice(0, 8).map((row) => <div key={row.id} className="rounded border p-2 text-sm"><b>{row.order?.order_number}</b> · {row.product?.name} · {row.quantity}<p className="text-xs text-muted-foreground">{row.operation?.name || 'بدون مرحلة'} · {row.reason || 'بدون سبب'}</p></div>)}{!reportsQuery.data?.scrap?.length && <p className="text-xs text-muted-foreground">لا توجد سجلات هالك بعد.</p>}</div>
+                <div className="space-y-2"><h3 className="font-semibold">أحدث التوقفات</h3>{reportsQuery.data?.stops?.slice(0, 8).map((row) => <div key={row.id} className="rounded border p-2 text-sm"><b>{row.order?.order_number}</b> · {row.created_at}<p className="text-xs text-muted-foreground">{row.reason || 'بدون سبب مسجل'} · {row.duration_minutes} دقيقة{row.still_stopped ? ' (ما زال متوقفًا)' : ''}</p></div>)}{!reportsQuery.data?.stops?.length && <p className="text-xs text-muted-foreground">لا توجد توقفات مسجلة.</p>}</div>
+                <div className="space-y-2"><h3 className="font-semibold">أحدث فحوص الجودة</h3>{reportsQuery.data?.quality?.slice(0, 8).map((row) => <div key={row.id} className="rounded border p-2 text-sm"><b>{row.order?.order_number}</b> · {row.operation?.name || 'فحص نهائي'} · {({ pass: 'مقبول', reject: 'مرفوض', rework: 'إعادة تشغيل' } as Record<string, string>)[row.result] || row.result} · {row.quantity}<p className="text-xs text-muted-foreground">{row.reason || '—'}</p></div>)}{!reportsQuery.data?.quality?.length && <p className="text-xs text-muted-foreground">لا توجد فحوص مسجلة.</p>}</div>
               </div>
             </>}
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader>
+        <Card className="overflow-hidden border-slate-200/80 shadow-sm">
+          <CardHeader className="border-b bg-gradient-to-l from-violet-50/70 to-background">
             <CardTitle className="flex items-center justify-between">
-              <span>قائمة المواد وإصدارات BOM</span>
+              <span className="flex items-center gap-2"><Boxes size={19} className="text-violet-700" />قائمة المواد وإصدارات BOM</span>
               {editingBomId && <Button variant="ghost" size="sm" onClick={resetBom}><X size={15} /> إلغاء التعديل</Button>}
             </CardTitle>
           </CardHeader>
@@ -441,17 +451,17 @@ export default function ManufacturingSetup() {
             <Button disabled={!bomFormValid || saveBom.isPending} onClick={() => saveBom.mutate()}><Save size={16} /> {editingBomId ? 'حفظ الإصدار' : 'إنشاء إصدار BOM'}</Button>
 
             <div className="space-y-2 border-t pt-4">
-              {bomsQuery.isLoading ? <p>جارٍ تحميل الإصدارات...</p> : bomsQuery.isError ? <p className="text-destructive">تعذر تحميل إصدارات BOM.</p> : boms.map((bom) => (
-                <div key={bom.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
+              {bomsQuery.isLoading ? <p>جارٍ تحميل الإصدارات...</p> : bomsQuery.isError ? <p className="text-destructive">تعذر تحميل إصدارات BOM.</p> : boms.length === 0 ? <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">لا توجد إصدارات BOM بعد. أضف إصدارًا بعد استكمال بيانات المنتج والمكونات.</p> : boms.map((bom) => (
+                <div key={bom.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-background p-3 transition-colors hover:bg-muted/20">
                   <div>
                     <p className="font-semibold">{bom.product?.name || `منتج #${bom.product_id}`} · الإصدار {bom.version}</p>
                     <p className="text-xs text-muted-foreground">الناتج {bom.yield_quantity} · المكونات {bom.items?.length || 0}</p>
                   </div>
                   <div className="flex items-center gap-2">
-                    <Badge variant={bom.status === 'active' ? 'default' : 'secondary'}>{statusNames[bom.status] || bom.status}</Badge>
-                    {bom.status === 'draft' && <Button variant="ghost" size="icon" onClick={() => editDraft(bom)} title="تعديل المسودة"><Settings2 size={15} /></Button>}
+                    <Badge variant="outline" className={bom.status === 'active' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : bom.status === 'draft' ? 'border-amber-200 bg-amber-50 text-amber-700' : 'border-slate-200 bg-slate-50 text-slate-600'}>{statusNames[bom.status] || bom.status}</Badge>
+                    {bom.status === 'draft' && <Button variant="ghost" size="icon" onClick={() => editDraft(bom)} title="تعديل المسودة" aria-label="تعديل المسودة"><Settings2 size={15} /></Button>}
                     <Button variant="outline" size="sm" onClick={() => createRevision(bom)}><Plus size={14} /> إصدار جديد</Button>
-                    {bom.status === 'draft' && <Button variant="ghost" size="icon" disabled={deleteBom.isPending} onClick={() => deleteBom.mutate(bom.id)} title="حذف المسودة"><Archive size={15} /></Button>}
+                    {bom.status === 'draft' && <Button variant="ghost" size="icon" disabled={deleteBom.isPending} onClick={() => setArchiveTarget({ kind: 'bom', id: bom.id, label: `${bom.product?.name || `منتج #${bom.product_id}`} · الإصدار ${bom.version}` })} title="حذف المسودة"><Archive size={15} /></Button>}
                   </div>
                 </div>
               ))}
@@ -459,10 +469,10 @@ export default function ManufacturingSetup() {
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader><CardTitle className="flex items-center justify-between"><span className="flex items-center gap-2"><Factory size={20} /> معدات التصنيع</span>{editingEquipmentId && <Button variant="ghost" size="sm" onClick={() => { setEditingEquipmentId(null); setEquipmentForm(emptyEquipment); }}><X size={15} /> إلغاء</Button>}</CardTitle></CardHeader>
+        <Card className="overflow-hidden border-slate-200/80 shadow-sm">
+          <CardHeader className="border-b bg-gradient-to-l from-sky-50/70 to-background"><CardTitle className="flex items-center justify-between"><span className="flex items-center gap-2"><Wrench size={19} className="text-sky-700" /> معدات التصنيع</span>{editingEquipmentId && <Button variant="ghost" size="sm" onClick={() => { setEditingEquipmentId(null); setEquipmentForm(emptyEquipment); }}><X size={15} /> إلغاء</Button>}</CardTitle></CardHeader>
           <CardContent className="space-y-3">
-            <div className="grid gap-3 md:grid-cols-5">
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
               <Input placeholder="الكود *" value={equipmentForm.code} disabled={Boolean(editingEquipmentId)} onChange={(event) => setEquipmentForm({ ...equipmentForm, code: event.target.value })} />
               <Input placeholder="اسم المعدة *" value={equipmentForm.name} onChange={(event) => setEquipmentForm({ ...equipmentForm, name: event.target.value })} />
               <Input type="number" min="0" step="0.01" placeholder="تكلفة الساعة" value={equipmentForm.hourly_rate} onChange={(event) => setEquipmentForm({ ...equipmentForm, hourly_rate: event.target.value })} />
@@ -472,20 +482,35 @@ export default function ManufacturingSetup() {
               <Button disabled={!equipmentFormValid || saveEquipment.isPending} onClick={() => saveEquipment.mutate()}><Save size={15} /> {editingEquipmentId ? 'حفظ' : 'إضافة معدة'}</Button>
             </div>
             <Input placeholder="ملاحظات" value={equipmentForm.notes} onChange={(event) => setEquipmentForm({ ...equipmentForm, notes: event.target.value })} />
-            {equipmentQuery.isLoading ? <p>جارٍ تحميل المعدات...</p> : equipmentQuery.isError ? <p className="text-destructive">تعذر تحميل المعدات.</p> : equipment.map((item) => (
-              <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
-                <div><p className="font-semibold">{item.code} · {item.name}</p><p className="text-xs text-muted-foreground">تكلفة الساعة {item.hourly_rate} · الحالة {item.status}</p></div>
+            {equipmentQuery.isLoading ? <p>جارٍ تحميل المعدات...</p> : equipmentQuery.isError ? <p className="text-destructive">تعذر تحميل المعدات.</p> : equipment.length === 0 ? <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">لا توجد معدات مسجلة حاليًا.</p> : equipment.map((item) => (
+              <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-background p-3 transition-colors hover:bg-muted/20">
+                <div><p className="font-semibold">{item.code} · {item.name}</p><p className="text-xs text-muted-foreground">تكلفة الساعة {Number(item.hourly_rate || 0).toLocaleString()} · الحالة {{ available: 'متاحة', maintenance: 'صيانة', inactive: 'متوقفة' }[item.status] || item.status}</p></div>
                 <div className="flex gap-2">
                   <Button size="sm" variant="outline" onClick={() => {
                     setEditingEquipmentId(item.id);
                     setEquipmentForm({ code: item.code, name: item.name, status: item.status, hourly_rate: String(item.hourly_rate || 0), notes: item.notes || '' });
                   }}>تعديل</Button>
-                  <Button size="sm" variant="ghost" disabled={deleteEquipment.isPending} onClick={() => deleteEquipment.mutate(item.id)}>أرشفة</Button>
+                  <Button size="sm" variant="ghost" disabled={deleteEquipment.isPending} onClick={() => setArchiveTarget({ kind: 'equipment', id: item.id, label: `${item.code} · ${item.name}` })}>أرشفة</Button>
                 </div>
               </div>
             ))}
           </CardContent>
         </Card>
+        <Dialog open={Boolean(archiveTarget)} onOpenChange={(open) => { if (!open) setArchiveTarget(null); }}>
+          <DialogContent dir="rtl" className="max-w-md">
+            <DialogHeader><DialogTitle>{archiveTarget?.kind === 'bom' ? 'حذف مسودة BOM' : 'أرشفة المعدة'}</DialogTitle></DialogHeader>
+            <p className="text-sm text-muted-foreground">{archiveTarget?.label} — {archiveTarget?.kind === 'bom' ? 'لن يُحذف إلا الإصدار المسودة وفق تحقق النظام.' : 'تأكيد أرشفة هذه المعدة؟'}</p>
+            <DialogFooter className="gap-2">
+              <Button variant="outline" onClick={() => setArchiveTarget(null)}>رجوع</Button>
+              <Button variant="destructive" disabled={deleteBom.isPending || deleteEquipment.isPending} onClick={() => {
+                if (!archiveTarget) return;
+                if (archiveTarget.kind === 'bom') deleteBom.mutate(archiveTarget.id);
+                else deleteEquipment.mutate(archiveTarget.id);
+                setArchiveTarget(null);
+              }}>{archiveTarget?.kind === 'bom' ? 'حذف المسودة' : 'تأكيد الأرشفة'}</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </div>
     </MainLayout>
   );

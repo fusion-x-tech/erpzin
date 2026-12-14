@@ -49,25 +49,13 @@ api.interceptors.request.use(async (config) => {
       ? localStorage.getItem('technician_token')
       : null;
   const token = portalToken || Cookies.get("token");
-  const method = config.method?.toUpperCase();
-
-  console.log("🔍 API Request Details:", {
-    url: config.url,
-    method: method,
-    hasToken: !!token,
-    baseURL: config.baseURL,
-  });
-
   // 🟢 إضافة Authorization header إذا كان التوكن موجود
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
-    console.log("✅ Authorization header added");
   }
   const tenantSlug = getTenantSlug();
   if (tenantSlug) config.headers["X-Tenant-Slug"] = tenantSlug;
   config.headers["Accept-Language"] = localStorage.getItem('injaz-language') || 'en';
-
-  console.log("📋 Final Request Headers:", config.headers);
 
   return config;
 });
@@ -77,12 +65,19 @@ api.interceptors.response.use(
     return response;
   },
   (error: AxiosError) => {
+    const responseData = error.response?.data as {
+      code?: string;
+      message?: string;
+      error?: string;
+      errors?: Record<string, string[] | string>;
+    } | undefined;
+
     // 🚨 معالجة خطأ 401 (Unauthorized)
     if (error.response?.status === 401) {
       removeAuthCookie("token");
     }
 
-    if (error.response?.status === 403 && error.response?.data?.code === 'tenant_suspended') {
+    if (error.response?.status === 403 && responseData?.code === 'tenant_suspended') {
       removeAuthCookie("token");
       removeAuthCookie("auth_type");
       localStorage.removeItem('user');
@@ -90,11 +85,6 @@ api.interceptors.response.use(
       if (window.location.pathname !== '/auth') window.location.href = '/auth';
     }
 
-    const responseData = error.response?.data as {
-      message?: string;
-      error?: string;
-      errors?: Record<string, string[] | string>;
-    } | undefined;
     const validationMessage = responseData?.errors
       ? Object.values(responseData.errors).flat().join('، ')
       : undefined;

@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import api from '@/lib/api';
 
@@ -25,6 +26,7 @@ type Operation = {
   status: string;
   planned_minutes: number;
   actual_minutes: number;
+  equipment_id?: number | null;
   employee_id?: number | null;
   employee?: { id: number; name?: string; name_ar?: string } | null;
   labor_hourly_rate?: number | null;
@@ -48,8 +50,6 @@ type ManufacturingOrder = {
   id: number;
   order_number: string;
   status: string;
-  approval_status?: 'pending' | 'approved' | 'rejected' | 'not_required' | string | null;
-  approval_notes?: string | null;
   planned_quantity: number;
   produced_quantity: number;
   reserved_quantity: number;
@@ -82,6 +82,8 @@ type OrderOperation = { name: string; equipment_id: string; planned_minutes: str
 const emptyProducts: Product[] = [];
 const emptyBoms: Bom[] = [];
 const emptyOrders: ManufacturingOrder[] = [];
+const pendingIdempotencyStorageKey = 'fusionx:manufacturing-v2:pending-idempotency';
+const pendingIdempotencyKeys = new Map<string, string>();
 
 const emptyOrder = {
   product_id: '',
@@ -114,7 +116,48 @@ function errorMessage(error: ApiError, fallback: string): string {
 }
 
 function makeIdempotencyKey(action: string, orderId: number): string {
-  return `${action}:${orderId}:${Date.now()}:${Math.random().toString(36).slice(2)}`;
+  const nonce = typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return `${action}:${orderId}:${nonce}`;
+}
+
+function logicalActionFingerprint(input: { orderId: number; action: string; payload?: Record<string, unknown>; operationId?: number }): string {
+  return JSON.stringify([input.orderId, input.action, input.operationId ?? null, input.payload ?? null]);
+}
+
+function getStableIdempotencyKey(fingerprint: string, action: string, orderId: number): string {
+  const now = Date.now();
+  const inMemoryKey = pendingIdempotencyKeys.get(fingerprint);
+  if (inMemoryKey) return inMemoryKey;
+  try {
+    const stored = JSON.parse(sessionStorage.getItem(pendingIdempotencyStorageKey) || '[]') as Array<{ fingerprint: string; key: string; createdAt: number }>;
+    const pending = stored.filter((entry) => Number.isFinite(entry.createdAt) && now - entry.createdAt < 24 * 60 * 60 * 1000);
+    const existing = pending.find((entry) => entry.fingerprint === fingerprint);
+    if (existing) {
+      pendingIdempotencyKeys.set(fingerprint, existing.key);
+      return existing.key;
+    }
+    const key = makeIdempotencyKey(action, orderId);
+    pendingIdempotencyKeys.set(fingerprint, key);
+    pending.push({ fingerprint, key, createdAt: now });
+    sessionStorage.setItem(pendingIdempotencyStorageKey, JSON.stringify(pending));
+    return key;
+  } catch {
+    const key = makeIdempotencyKey(action, orderId);
+    pendingIdempotencyKeys.set(fingerprint, key);
+    return key;
+  }
+}
+
+function clearStableIdempotencyKey(fingerprint: string): void {
+  pendingIdempotencyKeys.delete(fingerprint);
+  try {
+    const stored = JSON.parse(sessionStorage.getItem(pendingIdempotencyStorageKey) || '[]') as Array<{ fingerprint: string; key: string; createdAt: number }>;
+    sessionStorage.setItem(pendingIdempotencyStorageKey, JSON.stringify(stored.filter((entry) => entry.fingerprint !== fingerprint)));
+  } catch {
+    // Storage can be disabled by browser policy; the mutation still works without local persistence.
+  }
 }
 
 function statusTone(status: string): string {
@@ -136,10 +179,12 @@ export default function Manufacturing() {
   const [orderForm, setOrderForm] = useState(emptyOrder);
   const [operationsForm, setOperationsForm] = useState<OrderOperation[]>([]);
   const [actualMinutes, setActualMinutes] = useState<Record<number, string>>({});
-  const [operationLogs, setOperationLogs] = useState<Record<number, { minutes: string; cost: string }>>({});
+  const [operationLogs, setOperationLogs] = useState<Record<number, { minutes: string }>>({});
   const [qualityForm, setQualityForm] = useState({ result: 'pass', quantity: '', reason: '', manufacturing_operation_id: '' });
   const [receiptForm, setReceiptForm] = useState({ quantity: '' });
   const [materialActionQuantity, setMaterialActionQuantity] = useState<Record<number, string>>({});
+  const [confirmation, setConfirmation] = useState<{ kind: 'pause' | 'cancel' | 'scrap'; orderId: number; materialId?: number } | null>(null);
+  const [confirmationReason, setConfirmationReason] = useState('');
 
   const overviewQuery = useQuery({
     queryKey: ['manufacturing-v2-overview'],
@@ -184,10 +229,6 @@ export default function Manufacturing() {
 
 
   const orders = ordersQuery.data ?? emptyOrders;
-  const pendingApprovalOrders = useMemo(
-    () => orders.filter((row) => row.approval_status === 'pending'),
-    [orders],
-  );
   const filteredOrders = useMemo(() => {
     const query = orderSearch.trim().toLocaleLowerCase();
     return orders.filter((row) => {
@@ -237,7 +278,7 @@ export default function Manufacturing() {
   };
 
   const createMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (input: { idempotencyKey: string; idempotencyFingerprint: string }) => {
       const operations = operationsForm
         .filter((operation) => operation.name.trim())
         .map((operation, index) => ({
@@ -255,20 +296,24 @@ export default function Manufacturing() {
         planned_quantity: Number(orderForm.planned_quantity),
         planned_at: orderForm.planned_at || null,
         notes: orderForm.notes || null,
-        operations,
-      };
+          operations,
+        };
+      const requestConfig = { headers: { 'Idempotency-Key': input.idempotencyKey } };
       if (orderForm.source_invoice_id && orderForm.invoice_item_id) {
         return api.post(`/manufacturing/v2/orders/from-invoice/${Number(orderForm.source_invoice_id)}`, {
           invoice_item_id: Number(orderForm.invoice_item_id),
           warehouse_id: payload.warehouse_id,
           product_unit_id: payload.product_unit_id,
           color_id: payload.color_id,
+          planned_at: payload.planned_at,
+          notes: payload.notes,
           operations,
-        });
+        }, requestConfig);
       }
-      return api.post('/manufacturing/v2/orders', payload);
+      return api.post('/manufacturing/v2/orders', payload, requestConfig);
     },
-    onSuccess: () => {
+    onSuccess: (_response, variables) => {
+      clearStableIdempotencyKey(variables.idempotencyFingerprint);
       toast.success('تم إنشاء أمر الإنتاج');
       setOrderForm(emptyOrder);
       setOperationsForm([]);
@@ -278,23 +323,39 @@ export default function Manufacturing() {
     onError: (error: ApiError) => toast.error(errorMessage(error, 'تعذر إنشاء أمر الإنتاج')),
   });
 
+  const submitCreate = () => {
+    const action = orderForm.source_invoice_id ? 'create_order_from_invoice' : 'create_order';
+    const fingerprint = logicalActionFingerprint({
+      orderId: Number(orderForm.source_invoice_id || 0),
+      action,
+      payload: { orderForm, operationsForm },
+    });
+    createMutation.mutate({
+      idempotencyFingerprint: fingerprint,
+      idempotencyKey: getStableIdempotencyKey(fingerprint, action, Number(orderForm.source_invoice_id || 0)),
+    });
+  };
+
   const actionMutation = useMutation({
     mutationFn: async (input: {
       orderId: number;
       action: string;
       payload?: Record<string, unknown>;
       operationId?: number;
+      idempotencyKey: string;
+      idempotencyFingerprint: string;
     }) => {
       const path = input.operationId
         ? `/manufacturing/v2/orders/${input.orderId}/operations/${input.operationId}`
         : `/manufacturing/v2/orders/${input.orderId}/${input.action}`;
       const payload = {
         ...input.payload,
-        idempotency_key: makeIdempotencyKey(input.action, input.orderId),
+        idempotency_key: input.idempotencyKey,
       };
       return api.post(path, payload);
     },
     onSuccess: (_response, variables) => {
+      clearStableIdempotencyKey(variables.idempotencyFingerprint);
       toast.success('تم تسجيل العملية بنجاح');
       if (variables.action === 'receive') setReceiptForm({ quantity: '' });
       if (variables.action === 'quality') setQualityForm({ result: 'pass', quantity: '', reason: '', manufacturing_operation_id: '' });
@@ -303,45 +364,42 @@ export default function Manufacturing() {
     onError: (error: ApiError) => toast.error(errorMessage(error, 'تعذر تنفيذ العملية')),
   });
 
-  const approvalMutation = useMutation({
-    mutationFn: async (input: { orderId: number; action: 'approve' | 'reject'; notes?: string }) => {
-      return api.post(`/manufacturing/v2/orders/${input.orderId}/${input.action}`, input.notes ? { notes: input.notes } : {});
-    },
-    onSuccess: (_response, variables) => {
-      toast.success(variables.action === 'approve' ? 'تم اعتماد طلب التصنيع' : 'تم رفض طلب التصنيع');
-      refresh(variables.orderId);
-    },
-    onError: (error: ApiError) => toast.error(errorMessage(error, 'تعذر تحديث موافقة طلب التصنيع')),
-  });
+  const runAction = (input: { orderId: number; action: string; payload?: Record<string, unknown>; operationId?: number }) => {
+    const idempotencyFingerprint = logicalActionFingerprint(input);
+    actionMutation.mutate({
+      ...input,
+      idempotencyFingerprint,
+      idempotencyKey: getStableIdempotencyKey(idempotencyFingerprint, input.action, input.orderId),
+    });
+  };
 
   const submitMaterialAction = (action: 'return' | 'scrap', material: Material) => {
     if (!selectedId) return;
     const quantity = Number(materialActionQuantity[material.id] || 0);
-    if (!Number.isFinite(quantity) || quantity <= 0) {
-      toast.error('أدخل كمية صحيحة');
+    const availableQuantity = Math.max(0, Number(material.issued_quantity || 0) - Number(material.returned_quantity || 0) - Number(material.scrapped_quantity || 0));
+    if (!Number.isFinite(quantity) || quantity <= 0 || quantity > availableQuantity) {
+      toast.error(availableQuantity > 0 ? `أدخل كمية بين 0 و${availableQuantity}` : 'لا توجد كمية مصروفة متاحة للإرجاع أو الهالك');
       return;
     }
-    const reason = action === 'scrap' ? window.prompt('سبب الهالك:') : null;
-    if (action === 'scrap' && (!reason || reason.trim().length < 3)) return toast.error('سجّل سبب الهالك (3 أحرف على الأقل)');
-    const operation = order?.operations?.find((item) => item.status === 'in_progress');
-    actionMutation.mutate({
-      orderId: selectedId,
-      action,
-      payload: { items: [{ material_id: material.id, quantity }], ...(action === 'scrap' ? { reason: reason?.trim(), operation_id: operation?.id ?? null } : {}) },
-    });
+    if (action === 'scrap') {
+      setConfirmation({ kind: 'scrap', orderId: selectedId, materialId: material.id });
+      setConfirmationReason('');
+      return;
+    }
+    runAction({ orderId: selectedId, action, payload: { items: [{ material_id: material.id, quantity }] } });
   };
 
   const submitOperationAction = (operation: Operation, action: 'start' | 'complete' | 'labor' | 'machine') => {
     if (!selectedId) return;
-    const log = operationLogs[operation.id] || { minutes: '', cost: '' };
-    actionMutation.mutate({
+    const log = operationLogs[operation.id] || { minutes: '' };
+    runAction({
       orderId: selectedId,
       action,
       operationId: operation.id,
       payload: action === 'complete'
         ? { action, actual_minutes: Number(actualMinutes[operation.id] || operation.planned_minutes || 0) }
         : action === 'labor' || action === 'machine'
-          ? { action, minutes: Number(log.minutes), cost: Number(log.cost) }
+          ? { action, minutes: Number(log.minutes) }
           : { action },
     });
   };
@@ -351,7 +409,8 @@ export default function Manufacturing() {
     && invoiceQuery.data?.id === Number(orderForm.source_invoice_id)
     && selectedInvoiceItem,
   );
-  const createOrderDisabled = createMutation.isPending
+  const operationFormInvalid = operationsForm.some((operation) => operation.name.trim() && operation.planned_minutes !== '' && (!Number.isFinite(Number(operation.planned_minutes)) || Number(operation.planned_minutes) < 0));
+  const createOrderDisabled = createMutation.isPending || operationFormInvalid
     || (!fromInvoice && (!orderForm.product_id || !orderForm.bom_version_id))
     || (!fromInvoice && !variantReady)
     || !orderForm.warehouse_id
@@ -367,8 +426,8 @@ export default function Manufacturing() {
 
   return (
     <MainLayout activeItem="manufacturing">
-      <div className="space-y-6 p-2" dir="rtl">
-        <section className="rounded-2xl bg-gradient-to-l from-[#101a3b] to-[#5b21b6] p-6 text-white">
+      <div className="mx-auto max-w-[1600px] space-y-6 p-3 sm:p-5 lg:p-6" dir="rtl">
+        <section className="overflow-hidden rounded-2xl border border-violet-900/10 bg-gradient-to-l from-slate-950 via-[#172554] to-violet-800 p-5 text-white shadow-lg shadow-violet-950/10 sm:p-7">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <Factory size={32} />
@@ -388,7 +447,7 @@ export default function Manufacturing() {
               </Button>
             </div>
           </div>
-          <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-5">
+          <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
             {[
               ['أوامر نشطة', overview?.active_orders ?? 0],
               ['إجمالي الكميات المخططة', overview?.planned_qty ?? 0],
@@ -405,66 +464,7 @@ export default function Manufacturing() {
           </div>
         </section>
 
-        <Card className={pendingApprovalOrders.length ? 'border-amber-200 shadow-sm' : 'border-slate-200'}>
-          <CardHeader className="border-b bg-amber-50/70 pb-4">
-            <CardTitle className="flex flex-wrap items-center justify-between gap-3">
-              <span className="flex items-center gap-2">
-                <span className="rounded-lg bg-amber-100 p-2 text-amber-700"><ClipboardList size={18} /></span>
-                طلبات التصنيع بانتظار الموافقة
-              </span>
-              <Badge variant="outline" className="border-amber-300 bg-white text-amber-800">{pendingApprovalOrders.length} طلب</Badge>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-4 md:p-5">
-            {ordersQuery.isLoading ? <p className="text-sm text-muted-foreground">جارٍ تحميل طلبات الموافقة...</p> : pendingApprovalOrders.length === 0 ? (
-              <p className="rounded-lg border border-dashed bg-muted/20 p-5 text-center text-sm text-muted-foreground">لا توجد طلبات تصنيع معلقة بالموافقة حاليًا.</p>
-            ) : (
-              <div className="space-y-3">
-                {pendingApprovalOrders.map((request) => {
-                  const invoiceLabel = request.source_invoice?.invoice_number || (request.source_invoice_id ? `#${request.source_invoice_id}` : 'غير مرتبط بفاتورة');
-                  const materialSummary = (request.materials || [])
-                    .filter((material) => material.product?.product_type !== 'service')
-                    .slice(0, 4)
-                    .map((material) => `${material.product?.name || `مادة #${material.product_id}`} × ${Number(material.required_quantity).toLocaleString()}`)
-                    .join('، ');
-                  return (
-                    <article key={request.id} className="rounded-xl border border-amber-200 bg-background p-4">
-                      <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
-                        <div className="min-w-0 flex-1 space-y-2">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <p className="font-bold">{request.order_number}</p>
-                            <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-800">بانتظار موافقة الأدمن</Badge>
-                          </div>
-                          <div className="grid gap-2 text-sm text-muted-foreground sm:grid-cols-2 lg:grid-cols-4">
-                            <span><strong className="text-foreground">المنتج:</strong> {request.product?.name || '—'}</span>
-                            <span><strong className="text-foreground">الكمية:</strong> {Number(request.planned_quantity || 0).toLocaleString()} {request.product?.stock_unit || ''}</span>
-                            <span><strong className="text-foreground">الفاتورة:</strong> {invoiceLabel}</span>
-                            <span><strong className="text-foreground">بند الفاتورة:</strong> {request.source_invoice_item_id ? `#${request.source_invoice_item_id}` : '—'}</span>
-                          </div>
-                          {request.bom_version && <p className="text-sm"><strong>الـ BOM:</strong> إصدار {request.bom_version.version} · {request.bom_version.status === 'active' ? 'فعال' : request.bom_version.status}</p>}
-                          <p className="text-sm text-muted-foreground"><strong className="text-foreground">الخامات:</strong> {materialSummary || 'سيتم تحميل تفاصيل الخامات من الأمر'}</p>
-                          {request.operations?.length ? <p className="text-sm text-muted-foreground"><strong className="text-foreground">المراحل:</strong> {request.operations.map((operation) => `${operation.name}${operation.employee?.name || operation.employee?.name_ar ? ` (${operation.employee?.name || operation.employee?.name_ar})` : ''}`).join('، ')}</p> : null}
-                        </div>
-                        <div className="flex shrink-0 flex-wrap gap-2 xl:w-52 xl:flex-col">
-                          <Button disabled={approvalMutation.isPending} onClick={() => approvalMutation.mutate({ orderId: request.id, action: 'approve' })}>
-                            <CheckCircle2 size={16} className="ml-1" /> اعتماد الطلب
-                          </Button>
-                          <Button variant="outline" disabled={approvalMutation.isPending} onClick={() => {
-                            const notes = window.prompt('اكتب سبب رفض طلب التصنيع:');
-                            if (notes && notes.trim().length >= 3) approvalMutation.mutate({ orderId: request.id, action: 'reject', notes: notes.trim() });
-                            else if (notes !== null) toast.error('سبب الرفض يجب أن يكون 3 أحرف على الأقل');
-                          }}>
-                            <X size={16} className="ml-1" /> رفض الطلب
-                          </Button>
-                        </div>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            )}
-          </CardContent>
-        </Card>
+
 
         {showCreate && (
           <Card>
@@ -577,7 +577,7 @@ export default function Manufacturing() {
                   </div>
                 ))}
               </div>
-              <Button onClick={() => createMutation.mutate()} disabled={createOrderDisabled}>
+              <Button onClick={submitCreate} disabled={createOrderDisabled}>
                 {createMutation.isPending ? 'جارٍ الحفظ...' : 'حفظ أمر الإنتاج'}
               </Button>
               {orderForm.source_invoice_id && invoiceQuery.data && invoiceItems.length > 0 && !orderForm.invoice_item_id && <p className="text-sm text-destructive">اختر بندًا من القائمة أعلاه قبل حفظ أمر الإنتاج.</p>}
@@ -585,8 +585,8 @@ export default function Manufacturing() {
           </Card>
         )}
 
-        <Card className="overflow-hidden border-slate-200 shadow-sm">
-          <CardHeader className="border-b bg-muted/20 pb-4">
+        <Card className="overflow-hidden border-slate-200/80 shadow-sm">
+          <CardHeader className="border-b bg-gradient-to-l from-violet-50/70 to-background pb-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <CardTitle className="flex items-center gap-2"><span className="rounded-lg bg-violet-100 p-2 text-violet-700"><Boxes size={19} /></span> أوامر الإنتاج</CardTitle>
               <Button variant="outline" size="sm" onClick={() => void ordersQuery.refetch()} disabled={ordersQuery.isFetching}>
@@ -651,7 +651,7 @@ export default function Manufacturing() {
                   const produced = Number(row.produced_quantity || 0);
                   const progress = planned > 0 ? Math.min(100, Math.max(0, (produced / planned) * 100)) : 0;
                   return (
-                    <article key={row.id} className={`rounded-xl border p-4 transition-all hover:border-violet-200 hover:shadow-sm ${selectedId === row.id ? 'border-violet-300 bg-violet-50/30 ring-1 ring-violet-100' : 'bg-card'}`}>
+                    <article key={row.id} className={`rounded-xl border p-4 transition-all hover:border-violet-200 hover:shadow-sm sm:p-5 ${selectedId === row.id ? 'border-violet-300 bg-violet-50/30 ring-1 ring-violet-100' : 'bg-card'}`}>
                       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
@@ -751,12 +751,12 @@ export default function Manufacturing() {
                     ) : <p className="text-sm text-muted-foreground">لا توجد خامات مخزنية مرتبطة بالأمر.</p>}
                     <div className="flex flex-wrap gap-2">
                       {['draft', 'planned', 'in_progress'].includes(order.status) && (
-                        <Button variant="outline" disabled={actionMutation.isPending || availabilityQuery.data?.available === false || !order.materials?.some((material) => Boolean(material.product && material.product.product_type !== 'service'))} onClick={() => actionMutation.mutate({ orderId: order.id, action: 'reserve' })}>
+                        <Button variant="outline" disabled={actionMutation.isPending || availabilityQuery.data?.available === false || !order.materials?.some((material) => Boolean(material.product && material.product.product_type !== 'service'))} onClick={() => runAction({ orderId: order.id, action: 'reserve' })}>
                           حجز الخامات
                         </Button>
                       )}
                       {order.status === 'reserved' && (
-                        <Button variant="outline" disabled={actionMutation.isPending} onClick={() => actionMutation.mutate({ orderId: order.id, action: 'start' })}>
+                        <Button variant="outline" disabled={actionMutation.isPending} onClick={() => runAction({ orderId: order.id, action: 'start' })}>
                           بدء الإنتاج
                         </Button>
                       )}
@@ -767,7 +767,7 @@ export default function Manufacturing() {
                             quantity: Math.max(0, Number(material.required_quantity) - Number(material.issued_quantity) + Number(material.returned_quantity)),
                           })).filter((item) => item.quantity > 0);
                           if (!items.length) return toast.error('لا توجد كمية متبقية للصرف');
-                          actionMutation.mutate({ orderId: order.id, action: 'issue', payload: { items } });
+                          runAction({ orderId: order.id, action: 'issue', payload: { items } });
                         }}>
                           صرف الكميات المتبقية
                         </Button>
@@ -778,14 +778,14 @@ export default function Manufacturing() {
                         {order.materials.map((material) => {
                           const service = material.product?.product_type === 'service';
                           return (
-                            <div key={material.id} className="grid gap-2 rounded-lg border p-3 md:grid-cols-[1.3fr_repeat(3,0.7fr)_1fr_auto_auto] md:items-center">
+                            <div key={material.id} className="grid gap-2 rounded-lg border p-3 sm:grid-cols-2 lg:grid-cols-[1.3fr_repeat(3,0.7fr)_1fr_auto_auto] lg:items-center">
                               <span className="font-medium">{material.product?.name || `مادة #${material.product_id}`}{service ? ' (خدمة)' : ''}</span>
                               <span className="text-sm">مطلوب: {material.required_quantity} {material.product?.stock_unit || ''}</span>
                               <span className="text-sm">محجوز: {material.reserved_quantity}</span>
                               <span className="text-sm">مصروف: {material.issued_quantity}</span>
-                              <Input type="number" min="0.000001" step="0.001" placeholder="الكمية" value={materialActionQuantity[material.id] || ''} disabled={service} onChange={(event) => setMaterialActionQuantity({ ...materialActionQuantity, [material.id]: event.target.value })} />
-                              <Button size="sm" variant="outline" disabled={service || actionMutation.isPending} onClick={() => submitMaterialAction('return', material)}>مرتجع</Button>
-                              <Button size="sm" variant="outline" disabled={service || actionMutation.isPending} onClick={() => submitMaterialAction('scrap', material)}>هالك</Button>
+                              <Input type="number" min="0.000001" max={Math.max(0, Number(material.issued_quantity || 0) - Number(material.returned_quantity || 0) - Number(material.scrapped_quantity || 0))} step="0.001" placeholder="الكمية" value={materialActionQuantity[material.id] || ''} disabled={service} onChange={(event) => setMaterialActionQuantity({ ...materialActionQuantity, [material.id]: event.target.value })} />
+                              <Button size="sm" variant="outline" disabled={service || actionMutation.isPending || Number(materialActionQuantity[material.id] || 0) <= 0 || Number(materialActionQuantity[material.id] || 0) > Math.max(0, Number(material.issued_quantity || 0) - Number(material.returned_quantity || 0) - Number(material.scrapped_quantity || 0))} onClick={() => submitMaterialAction('return', material)}>مرتجع</Button>
+                              <Button size="sm" variant="outline" disabled={service || actionMutation.isPending || Number(materialActionQuantity[material.id] || 0) <= 0 || Number(materialActionQuantity[material.id] || 0) > Math.max(0, Number(material.issued_quantity || 0) - Number(material.returned_quantity || 0) - Number(material.scrapped_quantity || 0))} onClick={() => submitMaterialAction('scrap', material)}>هالك</Button>
                             </div>
                           );
                         })}
@@ -805,13 +805,13 @@ export default function Manufacturing() {
                           {operation.status === 'pending' && <Button size="sm" variant="outline" disabled={actionMutation.isPending || order.status === 'planned'} onClick={() => submitOperationAction(operation, 'start')}>بدء المرحلة</Button>}
                           {operation.status === 'in_progress' && <>
                             <Input className="w-28" type="number" min="0" placeholder="دقائق فعلية" value={actualMinutes[operation.id] || ''} onChange={(event) => setActualMinutes({ ...actualMinutes, [operation.id]: event.target.value })} />
-                            <Button size="sm" disabled={actionMutation.isPending} onClick={() => submitOperationAction(operation, 'complete')}>إنهاء المرحلة</Button>
+                            <Button size="sm" disabled={actionMutation.isPending || !Number.isFinite(Number(actualMinutes[operation.id] || operation.planned_minutes || 0)) || Number(actualMinutes[operation.id] || operation.planned_minutes || 0) <= 0} onClick={() => submitOperationAction(operation, 'complete')}>إنهاء المرحلة</Button>
                           </>}
                           {['reserved', 'in_progress'].includes(order.status) && <>
-                            <Input className="w-24" type="number" min="0" placeholder="دقائق" value={operationLogs[operation.id]?.minutes || ''} onChange={(event) => setOperationLogs({ ...operationLogs, [operation.id]: { ...(operationLogs[operation.id] || { minutes: '', cost: '' }), minutes: event.target.value } })} />
-                            <Input className="w-24" type="number" min="0" placeholder="التكلفة" value={operationLogs[operation.id]?.cost || ''} onChange={(event) => setOperationLogs({ ...operationLogs, [operation.id]: { ...(operationLogs[operation.id] || { minutes: '', cost: '' }), cost: event.target.value } })} />
-                            <Button size="sm" variant="outline" disabled={actionMutation.isPending || !operationLogs[operation.id]?.minutes} onClick={() => submitOperationAction(operation, 'labor')}>تسجيل عمالة</Button>
-                            <Button size="sm" variant="outline" disabled={actionMutation.isPending || !operationLogs[operation.id]?.minutes} onClick={() => submitOperationAction(operation, 'machine')}>تسجيل ماكينة</Button>
+                            <Input className="w-24" type="number" min="0.01" step="0.01" placeholder="دقائق" value={operationLogs[operation.id]?.minutes || ''} onChange={(event) => setOperationLogs({ ...operationLogs, [operation.id]: { ...(operationLogs[operation.id] || { minutes: '' }), minutes: event.target.value } })} />
+                            <Button size="sm" variant="outline" disabled={actionMutation.isPending || operation.status !== 'in_progress' || !operationLogs[operation.id]?.minutes || Number(operationLogs[operation.id]?.minutes) <= 0} onClick={() => submitOperationAction(operation, 'labor')}>تسجيل وقت العمالة</Button>
+                            <Button size="sm" variant="outline" disabled={actionMutation.isPending || operation.status !== 'in_progress' || !operation.equipment_id || !operationLogs[operation.id]?.minutes || Number(operationLogs[operation.id]?.minutes) <= 0} onClick={() => submitOperationAction(operation, 'machine')}>تسجيل وقت الماكينة</Button>
+                            <p className="w-full text-xs text-muted-foreground">تكلفة الماكينة تُحسب من سعر المعدة المحفوظ؛ وقت العمالة يُسجل دون تكلفة حتى توافر معدل أجر موثوق على الخادم.</p>
                           </>}
                         </div>
                       </div>
@@ -828,16 +828,16 @@ export default function Manufacturing() {
                           <SelectContent><SelectItem value="pass">قبول</SelectItem><SelectItem value="reject">رفض</SelectItem><SelectItem value="rework">إعادة تشغيل</SelectItem></SelectContent>
                         </Select>
                         <Input type="number" min="0.000001" max={remainingProduction} step="0.001" placeholder={`الكمية المفحوصة (متبقي ${remainingProduction})`} value={qualityForm.quantity} onChange={(event) => setQualityForm({ ...qualityForm, quantity: event.target.value })} />
-                        <Select value={qualityForm.manufacturing_operation_id || 'whole-order'} onValueChange={(value) => setQualityForm({ ...qualityForm, manufacturing_operation_id: value === 'whole-order' ? '' : value })}><SelectTrigger><SelectValue placeholder="مرحلة الفحص" /></SelectTrigger><SelectContent><SelectItem value="whole-order">فحص نهائي</SelectItem>{order.operations?.map((operation) => <SelectItem key={operation.id} value={String(operation.id)}>{operation.sequence}. {operation.name}</SelectItem>)}</SelectContent></Select>
+                        <Select value={qualityForm.manufacturing_operation_id || 'whole-order'} onValueChange={(value) => setQualityForm({ ...qualityForm, manufacturing_operation_id: value === 'whole-order' ? '' : value })}><SelectTrigger><SelectValue placeholder="مرحلة الفحص" /></SelectTrigger><SelectContent><SelectItem value="whole-order">فحص نهائي</SelectItem>{order.operations?.filter((operation) => ['in_progress', 'completed'].includes(operation.status)).map((operation) => <SelectItem key={operation.id} value={String(operation.id)}>{operation.sequence}. {operation.name}</SelectItem>)}</SelectContent></Select>
                         <Input placeholder="سبب الفحص / الرفض" value={qualityForm.reason} onChange={(event) => setQualityForm({ ...qualityForm, reason: event.target.value })} />
-                        <Button disabled={actionMutation.isPending || inspectionQuantity <= 0 || inspectionQuantity > remainingProduction} onClick={() => actionMutation.mutate({ orderId: order.id, action: 'quality', payload: { result: qualityForm.result, quantity: inspectionQuantity, reason: qualityForm.reason || null, manufacturing_operation_id: qualityForm.manufacturing_operation_id ? Number(qualityForm.manufacturing_operation_id) : null } })}>تسجيل الفحص</Button>
+                        <Button disabled={actionMutation.isPending || !Number.isFinite(inspectionQuantity) || inspectionQuantity <= 0 || inspectionQuantity > remainingProduction || (qualityForm.result !== 'pass' && qualityForm.reason.trim().length < 3)} onClick={() => runAction({ orderId: order.id, action: 'quality', payload: { result: qualityForm.result, quantity: inspectionQuantity, reason: qualityForm.reason || null, manufacturing_operation_id: qualityForm.manufacturing_operation_id ? Number(qualityForm.manufacturing_operation_id) : null } })}>تسجيل الفحص</Button>
                       </div>
                     )}
                     {order.status === 'in_progress' && (
                       <div className="grid gap-2 md:grid-cols-[1fr_1.4fr_auto]">
                         <Input type="number" min="0.000001" step="0.001" placeholder={`كمية الاستلام (متبقي ${remainingProduction})`} value={receiptForm.quantity} onChange={(event) => setReceiptForm({ quantity: event.target.value })} />
                         <div className="flex items-center rounded-md bg-muted/40 px-3 text-sm text-muted-foreground">القيد المحاسبي يُسجَّل تلقائيًا على حساب مخزون الإنتاج التام وحساب الإنتاج تحت التشغيل.</div>
-                        <Button disabled={actionMutation.isPending || !receiptForm.quantity || latestInspection?.result !== 'pass' || latestInspectionExceedsPlan} onClick={() => actionMutation.mutate({
+                        <Button disabled={actionMutation.isPending || !receiptForm.quantity || !Number.isFinite(Number(receiptForm.quantity)) || Number(receiptForm.quantity) <= 0 || Number(receiptForm.quantity) > remainingProduction || latestInspection?.result !== 'pass' || latestInspectionExceedsPlan} onClick={() => runAction({
                           orderId: order.id,
                           action: 'receive',
                           payload: { quantity: Number(receiptForm.quantity) },
@@ -854,18 +854,41 @@ export default function Manufacturing() {
                   ) : null}
 
                   <div className="flex flex-wrap gap-2 border-t pt-4">
-                    {['reserved', 'in_progress'].includes(order.status) && <Button variant="outline" disabled={actionMutation.isPending} onClick={() => { const reason = window.prompt('سبب إيقاف أمر التشغيل:'); if (reason && reason.trim().length >= 3) actionMutation.mutate({ orderId: order.id, action: 'pause', payload: { reason: reason.trim() } }); }}><X size={16} /> إيقاف الأمر</Button>}
-                    {order.status === 'paused' && <Button disabled={actionMutation.isPending} onClick={() => actionMutation.mutate({ orderId: order.id, action: 'resume' })}><CheckCircle2 size={16} /> استئناف الأمر</Button>}
-                    {order.status === 'completed' && <Button disabled={actionMutation.isPending} onClick={() => actionMutation.mutate({ orderId: order.id, action: 'close' })}><CheckCircle2 size={16} /> إغلاق وتسوية الأمر</Button>}
-                    {['draft', 'planned', 'reserved', 'in_progress', 'quality_hold', 'paused'].includes(order.status) && <Button variant="destructive" disabled={actionMutation.isPending} onClick={() => {
-                      if (window.confirm('هل تريد إلغاء أمر الإنتاج وعكس الخامات المفتوحة؟')) actionMutation.mutate({ orderId: order.id, action: 'cancel' });
-                    }}>إلغاء الأمر</Button>}
+                    {['reserved', 'in_progress'].includes(order.status) && <Button variant="outline" disabled={actionMutation.isPending} onClick={() => { setConfirmation({ kind: 'pause', orderId: order.id }); setConfirmationReason(''); }}><X size={16} /> إيقاف الأمر</Button>}
+                    {order.status === 'paused' && <Button disabled={actionMutation.isPending} onClick={() => runAction({ orderId: order.id, action: 'resume' })}><CheckCircle2 size={16} /> استئناف الأمر</Button>}
+                    {order.status === 'completed' && <Button disabled={actionMutation.isPending} onClick={() => runAction({ orderId: order.id, action: 'close' })}><CheckCircle2 size={16} /> إغلاق وتسوية الأمر</Button>}
+                    {['draft', 'planned', 'reserved', 'in_progress', 'quality_hold', 'paused'].includes(order.status) && <Button variant="destructive" disabled={actionMutation.isPending} onClick={() => { setConfirmation({ kind: 'cancel', orderId: order.id }); setConfirmationReason(''); }}>إلغاء الأمر</Button>}
                   </div>
                 </>
               )}
             </CardContent>
           </Card>
         )}
+        <Dialog open={Boolean(confirmation)} onOpenChange={(open) => { if (!open) { setConfirmation(null); setConfirmationReason(''); } }}>
+          <DialogContent dir="rtl" className="max-w-md">
+            <DialogHeader>
+              <DialogTitle>{confirmation?.kind === 'pause' ? 'إيقاف أمر التشغيل' : confirmation?.kind === 'scrap' ? 'تسجيل كمية هالك' : 'تأكيد إلغاء الأمر'}</DialogTitle>
+            </DialogHeader>
+            {confirmation?.kind === 'cancel' ? <p className="text-sm text-muted-foreground">سيتم إلغاء أمر الإنتاج وعكس الخامات المفتوحة وفق قواعد النظام. هل تريد المتابعة؟</p> : <div className="space-y-2">
+              <label htmlFor="manufacturing-confirm-reason" className="text-sm font-medium">{confirmation?.kind === 'scrap' ? 'سبب الهالك' : 'سبب الإيقاف'}</label>
+              <Input id="manufacturing-confirm-reason" autoFocus value={confirmationReason} maxLength={500} onChange={(event) => setConfirmationReason(event.target.value)} placeholder="اكتب سببًا واضحًا (3 أحرف على الأقل)" />
+              {confirmation?.kind === 'scrap' && confirmation.materialId && <p className="text-xs text-muted-foreground">الكمية: {materialActionQuantity[confirmation.materialId] || '—'}</p>}
+            </div>}
+            <DialogFooter className="gap-2">
+              <Button variant="outline" onClick={() => { setConfirmation(null); setConfirmationReason(''); }}>رجوع</Button>
+              <Button variant={confirmation?.kind === 'cancel' ? 'destructive' : 'default'} disabled={actionMutation.isPending || (confirmation?.kind !== 'cancel' && confirmationReason.trim().length < 3)} onClick={() => {
+                if (!confirmation) return;
+                if (confirmation.kind === 'pause') runAction({ orderId: confirmation.orderId, action: 'pause', payload: { reason: confirmationReason.trim() } });
+                else if (confirmation.kind === 'cancel') runAction({ orderId: confirmation.orderId, action: 'cancel' });
+                else if (confirmation.materialId) {
+                  const material = order?.materials?.find((item) => item.id === confirmation.materialId);
+                  if (material) runAction({ orderId: confirmation.orderId, action: 'scrap', payload: { items: [{ material_id: material.id, quantity: Number(materialActionQuantity[material.id]) }], reason: confirmationReason.trim(), operation_id: order?.operations?.find((item) => item.status === 'in_progress')?.id ?? null } });
+                }
+                setConfirmation(null); setConfirmationReason('');
+              }}>{confirmation?.kind === 'cancel' ? 'تأكيد الإلغاء' : 'تأكيد الإجراء'}</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </div>
     </MainLayout>
   );
