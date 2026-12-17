@@ -507,22 +507,25 @@ export default function ManufacturingSetup() {
   const outputProduct = products.find(
     (product) => product.id === Number(bomForm.product_id),
   );
-
   const finishedProducts = useMemo(
     () =>
-      products.filter((product) =>
-        FINISHED_TYPES.includes(product.product_type || ''),
-      ),
+      products.filter((product) => {
+        const type = product.product_type;
+        return !type || FINISHED_TYPES.includes(type);
+      }),
     [products],
   );
 
   const componentProducts = useMemo(
     () =>
-      products.filter(
-        (product) =>
-          COMPONENT_TYPES.includes(product.product_type || '') &&
-          String(product.id) !== bomForm.product_id,
-      ),
+      products.filter((product) => {
+        const type = product.product_type;
+        const isComponent =
+          type === 'material' ||
+          type === 'semi_finished' ||
+          !type; // ⚠️ اقبل null كـ material ضمنياً
+        return isComponent && String(product.id) !== bomForm.product_id;
+      }),
     [products, bomForm.product_id],
   );
 
@@ -542,6 +545,7 @@ export default function ManufacturingSetup() {
       'manufacturing-v2-boms',
       'manufacturing-v2-equipment',
       'manufacturing-v2-overview',
+      'manufacturing-v2-reports',
       'manufacturing-v2-products',
       'manufacturing-setup-products',
     ]) {
@@ -576,7 +580,6 @@ export default function ManufacturingSetup() {
             : null,
           is_optional: item.is_optional,
           notes: item.notes || null,
-          // Send only real specifications; the form default holds just a unit.
           specifications: Object.keys(item.specifications ?? {}).some(
             (key) => key !== 'unit',
           )
@@ -595,15 +598,18 @@ export default function ManufacturingSetup() {
         items,
       };
 
+      // ✅ بس ضيف branch_id لو موجود فعلاً
+      const payload: Record<string, unknown> = {
+        ...common,
+        product_id: Number(bomForm.product_id),
+      };
+      if (currentBranch?.id) {
+        payload.branch_id = Number(currentBranch.id);
+      }
+
       return editingBomId
         ? api.put(`/manufacturing/v2/boms/${editingBomId}`, common)
-        : api.post('/manufacturing/v2/boms', {
-          ...common,
-          product_id: Number(bomForm.product_id),
-          branch_id: currentBranch?.id
-            ? Number(currentBranch.id)
-            : null,
-        });
+        : api.post('/manufacturing/v2/boms', payload);
     },
 
     onSuccess: () => {
@@ -619,7 +625,6 @@ export default function ManufacturingSetup() {
     onError: (error: ApiError) =>
       toast.error(errorMessage(error, 'تعذر حفظ إصدار BOM')),
   });
-
   const changeBomStatus = useMutation({
     mutationFn: ({
       id,
@@ -782,6 +787,11 @@ export default function ManufacturingSetup() {
   });
 
   const editDraft = (bom: Bom) => {
+    if (bom.status === 'active') {
+      toast.error('الإصدارات الفعالة غير قابلة للتعديل. استخدم "إنشاء نسخة" بدلاً منها.');
+      return;
+    }
+
     setEditingBomId(bom.id);
 
     setBomForm({
@@ -2044,13 +2054,20 @@ export default function ManufacturingSetup() {
                           <div className="flex shrink-0 items-center gap-1">
                             {bom.status === 'draft' && (
                               <Button
+                                type="button"
                                 variant="ghost"
                                 size="icon"
-                                title="تعديل المسودة"
-                                aria-label="تعديل المسودة"
+                                className="h-8 w-8 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                                aria-label="تعديل الإصدار"
+                                disabled={bom.status === 'active'}
+                                title={
+                                  bom.status === 'active'
+                                    ? 'الإصدارات الفعالة غير قابلة للتعديل — استخدم "إنشاء نسخة"'
+                                    : 'تعديل الإصدار'
+                                }
                                 onClick={() => editDraft(bom)}
                               >
-                                <Pencil size={16} />
+                                <Pencil size={15} />
                               </Button>
                             )}
 
