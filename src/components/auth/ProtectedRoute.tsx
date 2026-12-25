@@ -105,7 +105,8 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children }) => {
   };
   const requiredModule = moduleForPath[location.pathname];
   const isAgriTenant = user.business_type === 'agri_investment';
-  if (isAgriTenant && ['/pos', '/POSRetrun', '/sales'].includes(location.pathname)) {
+  const agriAllowedPaths = ['/agri-investment', '/dashboard', '/crm', '/purchasing', '/finance', '/hr', '/reports', '/settings', '/my-access', '/auth'];
+  if (isAgriTenant && !agriAllowedPaths.includes(location.pathname)) {
     return <Navigate to="/agri-investment" replace />;
   }
   if (location.pathname === '/agri-investment' && !user.super_admin && !isAgriTenant) {

@@ -175,7 +175,10 @@ const Sidebar: React.FC<SidebarProps> = ({ activeItem = 'dashboard', onNavigate,
     if (['manufacturing', 'manufacturingSetup'].includes(pageId) && user?.business_type !== 'manufacturing') return false;
     if (pageId === 'projects' && user?.business_type !== 'contracting') return false;
     if (pageId === 'agri-investment' && user?.business_type !== 'agri_investment') return false;
-    if (user?.business_type === 'agri_investment' && ['pos', 'posreturn', 'sales'].includes(pageId)) return false;
+    if (user?.business_type === 'agri_investment') {
+      const agriAllowedPages = ['agri-investment', 'dashboard', 'crm', 'purchasing', 'finance', 'hr', 'reports', 'settings', 'my-access'];
+      if (!agriAllowedPages.includes(pageId)) return false;
+    }
     // Hide module entries while the tenant configuration is loading instead
     // of briefly rendering disabled modules and removing them afterward.
     if (modulesLoading) return !module;
