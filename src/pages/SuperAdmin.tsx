@@ -59,6 +59,7 @@ const pretty = (value: unknown) => JSON.stringify(value, null, 2);
 const businessTypeLabels: Record<string, string> = {
   general: 'تجارة عامة', retail: 'تجزئة ومبيعات', manufacturing: 'مصنع وتصنيع',
   services: 'خدمات', automotive: 'خدمات سيارات', contracting: 'مقاولات ومشروعات',
+  agri_investment: 'استثمار زراعي',
 };
 
 export default function SuperAdmin() {
@@ -204,7 +205,7 @@ export default function SuperAdmin() {
     const adminEmail = window.prompt('إيميل مدير الشركة (اختياري)؟')?.trim();
     const adminPassword = adminEmail ? window.prompt('كلمة مرور مدير الشركة (8 أحرف على الأقل)؟')?.trim() : undefined;
     if (adminEmail && !adminPassword) return;
-    const businessType = window.prompt('نوع النشاط؟ اكتب: general أو retail أو manufacturing أو services أو automotive أو contracting', 'general')?.trim().toLowerCase();
+    const businessType = window.prompt('نوع النشاط؟ اكتب: general أو retail أو manufacturing أو services أو automotive أو contracting أو agri_investment', 'general')?.trim().toLowerCase();
     if (!businessType || !Object.keys(businessTypeLabels).includes(businessType)) return;
     try {
       await api.post('/super-admin/tenants', { name, slug, business_type: businessType, admin_email: adminEmail || undefined, admin_password: adminPassword || undefined });

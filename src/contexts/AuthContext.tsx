@@ -35,7 +35,7 @@ interface User {
   super_admin?: boolean;
   tenant_id?: number | null;
   tenant_slug?: string | null;
-  business_type?: 'general' | 'retail' | 'manufacturing' | 'services' | 'automotive' | 'contracting' | string | null;
+  business_type?: 'general' | 'retail' | 'manufacturing' | 'services' | 'automotive' | 'contracting' | 'agri_investment' | string | null;
   sales_representative_id?: number;
   commission_rate?: number;
   name_ar?: string | null; // ✅ اسم الشركة بالعربي
