@@ -160,6 +160,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeItem = 'dashboard', onNavigate,
     productLedger: 'product_ledger',
     representative: 'representative',
     projects: 'projects',
+    'agri-investment': 'agri_investment',
     workflow: 'workflow',
     settings: 'settings',
     'access-control': 'access_control',
@@ -173,6 +174,8 @@ const Sidebar: React.FC<SidebarProps> = ({ activeItem = 'dashboard', onNavigate,
     if (user?.super_admin) return true;
     if (['manufacturing', 'manufacturingSetup'].includes(pageId) && user?.business_type !== 'manufacturing') return false;
     if (pageId === 'projects' && user?.business_type !== 'contracting') return false;
+    if (pageId === 'agri-investment' && user?.business_type !== 'agri_investment') return false;
+    if (user?.business_type === 'agri_investment' && ['pos', 'posreturn', 'sales'].includes(pageId)) return false;
     // Hide module entries while the tenant configuration is loading instead
     // of briefly rendering disabled modules and removing them afterward.
     if (modulesLoading) return !module;
@@ -251,7 +254,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeItem = 'dashboard', onNavigate,
 
   const navigationGroups = React.useMemo(() => {
     const groups = [
-      { key: 'operations', label: language === 'ar' ? 'التشغيل' : 'Operations', ids: ['pos', 'sales', 'purchasing', 'inventory', 'manufacturing', 'manufacturingSetup', 'automotive'] },
+      { key: 'operations', label: language === 'ar' ? 'التشغيل' : 'Operations', ids: ['pos', 'sales', 'purchasing', 'inventory', 'manufacturing', 'manufacturingSetup', 'automotive', 'agri-investment'] },
       { key: 'relationships', label: language === 'ar' ? 'العملاء والفريق' : 'Relationships', ids: ['crm', 'representative', 'projects', 'tasks', 'workflow', 'whatsapp'] },
       { key: 'insights', label: language === 'ar' ? 'التقارير والعمليات المالية' : 'Finance & Reports', ids: ['finance', 'reports', 'unified-financial-reports', 'employee-financial-reports'] },
       { key: 'workspace', label: language === 'ar' ? 'مساحة العمل' : 'Workspace', ids: ['calendar', 'google-integrations', 'industries', 'aiAssistant'] },

@@ -32,6 +32,7 @@ import WarehouseReports from "./pages/WarehouseReports";
 import RepresentativeDashboard from "./pages/RepresentativeDashboard";
 import RepresentativeLogin from "./pages/RepresentativeLogin";
 import Projects from "./pages/Projects";
+import AgriInvestment from "./pages/AgriInvestment";
 import Workflow from "./pages/Workflow";
 import NotFound from "./pages/NotFound";
 import AIAssistant from "./pages/AIAssistant";
@@ -119,6 +120,7 @@ const App = () => (
                 <Route path="/product-ledger" element={<ProtectedRoute><ProductLedger /></ProtectedRoute>} />
                 <Route path="/representative" element={<ProtectedRoute><RepresentativeDashboard /></ProtectedRoute>} />
                 <Route path="/projects" element={<ProtectedRoute><Projects /></ProtectedRoute>} />
+                <Route path="/agri-investment" element={<ProtectedRoute><AgriInvestment /></ProtectedRoute>} />
                 <Route path="/workflow" element={<ProtectedRoute><Workflow /></ProtectedRoute>} />
                 <Route path="/super-admin" element={<ProtectedRoute><SuperAdmin /></ProtectedRoute>} />
                 <Route path="/POSRetrun" element={<ProtectedRoute><POSRetrun /></ProtectedRoute>} />

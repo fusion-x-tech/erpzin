@@ -39,7 +39,7 @@ const labels: Record<string, string> = {
   warehouse_reports: 'تقارير المخازن', projects: 'Projects', workflow: 'Workflow', settings: 'Settings', dashboard: 'Dashboard',
   industries: 'القطاعات والوحدات', manufacturing_setup: 'Manufacturing Setup', product_ledger: 'كشف حركات المنتج',
   inventory_transfer_requests: 'طلبات نقل المخزون', representative: 'مساحة المندوب', access_control: 'الأدوار والصلاحيات',
-  ai_assistant: 'مساعد الذكاء الاصطناعي', automotive_service: 'خدمة السيارات',
+  ai_assistant: 'مساعد الذكاء الاصطناعي', automotive_service: 'خدمة السيارات', agri_investment: 'الاستثمار الزراعي',
 };
 const statLabels: Record<string, string> = {
   tenants: 'كل العملاء', active_tenants: 'عملاء نشطون', trial_tenants: 'تجارب مجانية', admins: 'مديرو العملاء',

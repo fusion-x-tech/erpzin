@@ -97,12 +97,20 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children }) => {
     '/product-ledger': 'product_ledger',
     '/representative': 'representative',
     '/projects': 'projects',
+    '/agri-investment': 'agri_investment',
     '/workflow': 'workflow',
     '/access-control': 'access_control',
     '/ai-assistant': 'ai_assistant',
     '/settings': 'settings',
   };
   const requiredModule = moduleForPath[location.pathname];
+  const isAgriTenant = user.business_type === 'agri_investment';
+  if (isAgriTenant && ['/pos', '/POSRetrun', '/sales'].includes(location.pathname)) {
+    return <Navigate to="/agri-investment" replace />;
+  }
+  if (location.pathname === '/agri-investment' && !user.super_admin && !isAgriTenant) {
+    return <Navigate to="/dashboard" replace />;
+  }
   const manufacturingPath = ['/manufacturing', '/manufacturing/setup'].includes(location.pathname);
   if (manufacturingPath && !user.super_admin && user.business_type !== 'manufacturing') {
     return <Navigate to="/dashboard" replace />;
