@@ -3,6 +3,8 @@ import React, { useState, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useRegionalSettings } from '@/contexts/RegionalSettingsContext';
+import { useAuth } from '@/contexts/AuthContext';
+import { agriService } from '@/services/AgriService';
 import MainLayout from '@/components/layout/MainLayout';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -371,6 +373,8 @@ const safeReportDate = (value: unknown, pattern: string): string => {
 const Reports = () => {
   const { language, direction } = useLanguage();
   const { formatCurrency: formatRegionalCurrency } = useRegionalSettings();
+  const { user } = useAuth();
+  const isAgri = user?.business_type === 'agri_investment';
   const printRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('daily');
@@ -379,6 +383,16 @@ const Reports = () => {
   const [endDate, setEndDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [selectedBranch, setSelectedBranch] = useState('all');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const agriContractsQ = useQuery({
+    queryKey: ['agri-report-contracts'],
+    queryFn: () => agriService.getContracts({ per_page: 500 }),
+    enabled: isAgri,
+  });
+  const agriLocationsQ = useQuery({
+    queryKey: ['agri-report-locations'],
+    queryFn: () => agriService.getLocations(),
+    enabled: isAgri,
+  });
 
   // ==================== Date Range Helper ====================
   const getDateRange = useMemo(() => {
@@ -1470,6 +1484,95 @@ const Reports = () => {
       )}
     </div>
   );
+
+  if (isAgri) {
+    const contracts = agriContractsQ.data?.data ?? [];
+    const locations = agriLocationsQ.data ?? [];
+    const activeContracts = contracts.filter((contract) => contract.status === 'active');
+    const totalContractValue = contracts.reduce((sum, contract) => sum + Number(contract.grand_total || 0), 0);
+    const totalCollected = contracts.reduce((sum, contract) => sum + Number(contract.paid_amount || 0), 0);
+    const totalRemaining = contracts.reduce((sum, contract) => sum + Number(contract.remaining_amount || 0), 0);
+    const totalFeddans = locations.reduce((sum, location) => sum + Number(location.total_feddan || 0), 0);
+    const bookedFeddans = locations.reduce((sum, location) => sum + Number(location.used_feddan || 0), 0);
+    const availableFeddans = locations.reduce((sum, location) => sum + Number(location.available_feddan || 0), 0);
+    const cropMap = new Map<string, number>();
+    contracts.forEach((contract) => contract.plots.forEach((plot) => plot.crops.forEach((crop) => {
+      const name = crop.product_name || (language === 'ar' ? 'محصول غير مسمى' : 'Unnamed crop');
+      cropMap.set(name, (cropMap.get(name) || 0) + Number(crop.total_price || 0));
+    })));
+    const customerMap = new Map<string, number>();
+    contracts.forEach((contract) => {
+      const name = contract.customer?.name || (language === 'ar' ? 'عميل غير مسمى' : 'Unnamed customer');
+      customerMap.set(name, (customerMap.get(name) || 0) + Number(contract.grand_total || 0));
+    });
+
+    return (
+      <MainLayout activeItem="reports">
+        <div className="space-y-6" dir={direction}>
+          <div className="flex flex-col justify-between gap-4 rounded-2xl border bg-gradient-to-l from-emerald-950 via-emerald-900 to-teal-800 p-6 text-white shadow-lg md:flex-row md:items-center">
+            <div>
+              <p className="text-xs font-semibold tracking-widest text-emerald-200">
+                {language === 'ar' ? 'تقارير الاستثمار الزراعي' : 'AGRICULTURAL INVESTMENT REPORTS'}
+              </p>
+              <h1 className="mt-2 text-2xl font-bold">{language === 'ar' ? 'مركز المتابعة الزراعي' : 'Agricultural overview'}</h1>
+              <p className="mt-1 text-sm text-emerald-100">
+                {language === 'ar' ? 'العقود والأراضي والمحاصيل والتحصيلات والعملاء في عرض واحد.' : 'Contracts, land, crops, collections and customers in one view.'}
+              </p>
+            </div>
+            <div className="rounded-xl bg-white/10 px-4 py-3 text-sm">
+              {language === 'ar' ? 'العقود النشطة' : 'Active contracts'}: <strong className="text-lg">{activeContracts.length}</strong>
+            </div>
+          </div>
+
+          {agriContractsQ.isLoading || agriLocationsQ.isLoading ? (
+            <div className="flex h-64 items-center justify-center rounded-xl border"><div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" /></div>
+          ) : (
+            <>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                <Card><CardContent className="p-5"><p className="text-sm text-muted-foreground">{language === 'ar' ? 'قيمة العقود' : 'Contract value'}</p><p className="mt-2 text-2xl font-bold">{formatRegionalCurrency(totalContractValue)}</p></CardContent></Card>
+                <Card><CardContent className="p-5"><p className="text-sm text-muted-foreground">{language === 'ar' ? 'إجمالي التحصيلات' : 'Collected'}</p><p className="mt-2 text-2xl font-bold text-emerald-600">{formatRegionalCurrency(totalCollected)}</p></CardContent></Card>
+                <Card><CardContent className="p-5"><p className="text-sm text-muted-foreground">{language === 'ar' ? 'المستحقات المتبقية' : 'Remaining'}</p><p className="mt-2 text-2xl font-bold text-amber-600">{formatRegionalCurrency(totalRemaining)}</p></CardContent></Card>
+                <Card><CardContent className="p-5"><p className="text-sm text-muted-foreground">{language === 'ar' ? 'الفدادين المتاحة' : 'Available feddans'}</p><p className="mt-2 text-2xl font-bold">{formatNumber(availableFeddans)}</p><p className="mt-1 text-xs text-muted-foreground">{bookedFeddans} {language === 'ar' ? 'محجوز من' : 'booked of'} {totalFeddans}</p></CardContent></Card>
+              </div>
+
+              <Tabs defaultValue="crops" className="space-y-4">
+                <TabsList className="h-auto flex-wrap justify-start gap-1 bg-muted/50 p-1">
+                  <TabsTrigger value="crops" className="gap-2"><Package size={16} />{language === 'ar' ? 'المحاصيل' : 'Crops'}</TabsTrigger>
+                  <TabsTrigger value="customers" className="gap-2"><Users size={16} />{language === 'ar' ? 'العملاء' : 'Customers'}</TabsTrigger>
+                  <TabsTrigger value="contracts" className="gap-2"><FileText size={16} />{language === 'ar' ? 'العقود والتحصيلات' : 'Contracts & collections'}</TabsTrigger>
+                  <TabsTrigger value="land" className="gap-2"><Building2 size={16} />{language === 'ar' ? 'الأراضي والمساحات' : 'Land & areas'}</TabsTrigger>
+                </TabsList>
+
+                <TabsContent value="crops">
+                  <Card><CardHeader><CardTitle>{language === 'ar' ? 'قيمة المحاصيل في العقود' : 'Crop value in contracts'}</CardTitle></CardHeader><CardContent>
+                    {cropMap.size ? <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{Array.from(cropMap.entries()).sort((a, b) => b[1] - a[1]).map(([name, value]) => <div key={name} className="rounded-xl border p-4"><p className="font-medium">{name}</p><p className="mt-2 text-lg font-bold text-emerald-600">{formatRegionalCurrency(value)}</p></div>)}</div> : <p className="py-8 text-center text-sm text-muted-foreground">{language === 'ar' ? 'لا توجد محاصيل مرتبطة بعقود بعد' : 'No crops linked to contracts yet'}</p>}
+                  </CardContent></Card>
+                </TabsContent>
+
+                <TabsContent value="customers">
+                  <Card><CardHeader><CardTitle>{language === 'ar' ? 'قيمة العقود لكل عميل' : 'Contract value by customer'}</CardTitle></CardHeader><CardContent>
+                    {customerMap.size ? <div className="space-y-2">{Array.from(customerMap.entries()).sort((a, b) => b[1] - a[1]).map(([name, value]) => <div key={name} className="flex items-center justify-between rounded-lg border p-4"><span className="font-medium">{name}</span><strong>{formatRegionalCurrency(value)}</strong></div>)}</div> : <p className="py-8 text-center text-sm text-muted-foreground">{language === 'ar' ? 'لا توجد عملاء مرتبطة بعقود بعد' : 'No customers linked to contracts yet'}</p>}
+                  </CardContent></Card>
+                </TabsContent>
+
+                <TabsContent value="contracts">
+                  <Card><CardHeader><CardTitle>{language === 'ar' ? 'العقود والتحصيلات' : 'Contracts & collections'}</CardTitle></CardHeader><CardContent>
+                    <div className="overflow-x-auto"><Table><TableHeader><TableRow><TableHead>{language === 'ar' ? 'العقد' : 'Contract'}</TableHead><TableHead>{language === 'ar' ? 'العميل' : 'Customer'}</TableHead><TableHead>{language === 'ar' ? 'الإجمالي' : 'Total'}</TableHead><TableHead>{language === 'ar' ? 'المحصل' : 'Collected'}</TableHead><TableHead>{language === 'ar' ? 'المتبقي' : 'Remaining'}</TableHead><TableHead>{language === 'ar' ? 'الحالة' : 'Status'}</TableHead></TableRow></TableHeader><TableBody>{contracts.map((contract) => <TableRow key={contract.id}><TableCell dir="ltr" className="font-medium">{contract.contract_number}</TableCell><TableCell>{contract.customer?.name || '—'}</TableCell><TableCell>{formatRegionalCurrency(contract.grand_total)}</TableCell><TableCell className="text-emerald-600">{formatRegionalCurrency(contract.paid_amount)}</TableCell><TableCell className="text-amber-600">{formatRegionalCurrency(contract.remaining_amount)}</TableCell><TableCell><Badge variant={contract.status === 'active' ? 'default' : 'secondary'}>{contract.status === 'active' ? language === 'ar' ? 'نشط' : 'Active' : language === 'ar' ? 'ملغي' : 'Cancelled'}</Badge></TableCell></TableRow>)}</TableBody></Table></div>
+                  </CardContent></Card>
+                </TabsContent>
+
+                <TabsContent value="land">
+                  <Card><CardHeader><CardTitle>{language === 'ar' ? 'الأراضي والمساحات' : 'Land & areas'}</CardTitle></CardHeader><CardContent>
+                    <div className="grid gap-3 md:grid-cols-2">{locations.map((location) => <div key={location.id} className="rounded-xl border p-5"><div className="flex items-center justify-between"><p className="font-bold">{location.name}</p><Badge variant="outline">{location.available_feddan} {language === 'ar' ? 'فدان متاح' : 'feddans available'}</Badge></div><div className="mt-4 grid grid-cols-3 gap-2 text-center"><div className="rounded-lg bg-muted p-3"><p className="text-xs text-muted-foreground">{language === 'ar' ? 'الإجمالي' : 'Total'}</p><p className="mt-1 font-bold">{location.total_feddan}</p></div><div className="rounded-lg bg-muted p-3"><p className="text-xs text-muted-foreground">{language === 'ar' ? 'محجوز' : 'Booked'}</p><p className="mt-1 font-bold">{location.used_feddan}</p></div><div className="rounded-lg bg-muted p-3"><p className="text-xs text-muted-foreground">{language === 'ar' ? 'متاح' : 'Available'}</p><p className="mt-1 font-bold text-emerald-600">{location.available_feddan}</p></div></div></div>)}</div>
+                  </CardContent></Card>
+                </TabsContent>
+              </Tabs>
+            </>
+          )}
+        </div>
+      </MainLayout>
+    );
+  }
 
   if (isLoading) {
     return (

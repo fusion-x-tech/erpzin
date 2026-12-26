@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { useAuth } from '@/contexts/AuthContext';
 import MainLayout from '@/components/layout/MainLayout';
 import { ModuleHeader, ModuleTabs } from '@/components/layout/ModuleHeader';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -39,6 +40,7 @@ import api from '@/lib/api';
 import CrmPipeline from '@/components/CRM/CrmPipeline';
 import EmailComposer from '@/components/CRM/EmailComposer';
 import { Switch } from '@/components/ui/switch';
+import { agriService, FREQUENCY_LABELS, type AgriContract } from '@/services/AgriService';
 
 
 interface LoyaltySettings {
@@ -82,6 +84,8 @@ interface CustomerStatementTransaction {
 
 const CRM = () => {
   const { language, direction } = useLanguage();
+  const { user } = useAuth();
+  const isAgri = user?.business_type === 'agri_investment';
   const queryClient = useQueryClient();
 
   // ========== State ==========
@@ -364,6 +368,13 @@ const [editCustomer, setEditCustomer] = useState({
     }
   });
 
+  const { data: agriContractsResult, isLoading: agriContractsLoading, refetch: refetchAgriContracts } = useQuery({
+    queryKey: ['agri-crm-contracts'],
+    queryFn: () => agriService.getContracts({ per_page: 500 }),
+    enabled: isAgri,
+  });
+  const agriContracts: AgriContract[] = agriContractsResult?.data ?? [];
+
   const submitCollection = async () => {
     if (!collectionTransaction || Number(collectionAmount) <= 0 || !collectionTreasuryId) return;
     setCollecting(true);
@@ -383,6 +394,29 @@ const [editCustomer, setEditCustomer] = useState({
       toast.error(error?.response?.data?.message || (language === 'ar' ? 'فشل التحصيل' : 'Collection failed'));
     } finally {
       setCollecting(false);
+    }
+  };
+
+  const submitAgriCollection = async (contract: AgriContract, installmentId: number) => {
+    const installment = contract.installments.find((item) => item.id === installmentId);
+    if (!installment || Number(installment.remaining) <= 0) return;
+    const amountText = window.prompt(
+      language === 'ar' ? `مبلغ التحصيل المتبقي ${Number(installment.remaining).toLocaleString()} YER` : `Collection amount; remaining ${Number(installment.remaining).toLocaleString()} YER`,
+      String(installment.remaining)
+    );
+    if (amountText === null) return;
+    const amount = Number(amountText);
+    if (!Number.isFinite(amount) || amount <= 0 || amount > Number(installment.remaining)) {
+      toast.error(language === 'ar' ? 'مبلغ التحصيل غير صحيح' : 'Invalid collection amount');
+      return;
+    }
+    try {
+      await agriService.payInstallment(contract.id, installmentId, amount);
+      toast.success(language === 'ar' ? 'تم تسجيل التحصيل' : 'Collection recorded');
+      await refetchAgriContracts();
+      await queryClient.invalidateQueries({ queryKey: ['agri-crm-contracts'] });
+    } catch (error: any) {
+      toast.error(error?.response?.data?.message || (language === 'ar' ? 'تعذر تسجيل التحصيل' : 'Failed to record collection'));
     }
   };
 
@@ -749,32 +783,24 @@ const handleToggleStatus = (customer: Customer) => {
   const totalPurchases = customers.reduce((sum: number, c: Customer) => sum + Number(c.total_purchases || 0), 0);
   const activeCustomers = customers.filter((c: Customer) => Number(c.total_purchases || 0) > 0).length;
 
-  const stats = [
-    {
-      label: t.totalCustomers,
-      value: customers.length,
-      icon: <Users className="text-primary" size={24} />,
-      color: 'bg-primary/10'
-    },
-    {
-      label: t.activeCustomers,
-      value: activeCustomers,
-      icon: <TrendingUp className="text-accent" size={24} />,
-      color: 'bg-accent/10'
-    },
-    {
-      label: t.totalPoints,
-      value: totalPoints.toLocaleString(),
-      icon: <Crown className="text-warning" size={24} />,
-      color: 'bg-warning/10'
-    },
-    {
-      label: t.totalPurchases,
-      value: `${totalPurchases.toLocaleString()} YER`,
-      icon: <ShoppingBag className="text-info" size={24} />,
-      color: 'bg-info/10'
-    }
-  ];
+  const agriContractValue = agriContracts.reduce((sum, contract) => sum + Number(contract.grand_total || 0), 0);
+  const agriCollected = agriContracts.reduce((sum, contract) => sum + Number(contract.paid_amount || 0), 0);
+  const agriRemaining = agriContracts.reduce((sum, contract) => sum + Number(contract.remaining_amount || 0), 0);
+  const agriActiveContracts = agriContracts.filter((contract) => contract.status === 'active').length;
+
+  const stats = isAgri
+    ? [
+        { label: language === 'ar' ? 'إجمالي المستثمرين' : 'Total investors', value: customers.length, icon: <Users className="text-primary" size={24} />, color: 'bg-primary/10' },
+        { label: language === 'ar' ? 'العقود النشطة' : 'Active contracts', value: agriActiveContracts, icon: <FileText className="text-accent" size={24} />, color: 'bg-accent/10' },
+        { label: language === 'ar' ? 'قيمة العقود' : 'Contract value', value: `${agriContractValue.toLocaleString()} YER`, icon: <TrendingUp className="text-info" size={24} />, color: 'bg-info/10' },
+        { label: language === 'ar' ? 'المتحصل والمتبقي' : 'Collected / Remaining', value: `${agriCollected.toLocaleString()} / ${agriRemaining.toLocaleString()} YER`, icon: <Wallet className="text-warning" size={24} />, color: 'bg-warning/10' },
+      ]
+    : [
+        { label: t.totalCustomers, value: customers.length, icon: <Users className="text-primary" size={24} />, color: 'bg-primary/10' },
+        { label: t.activeCustomers, value: activeCustomers, icon: <TrendingUp className="text-accent" size={24} />, color: 'bg-accent/10' },
+        { label: t.totalPoints, value: totalPoints.toLocaleString(), icon: <Crown className="text-warning" size={24} />, color: 'bg-warning/10' },
+        { label: t.totalPurchases, value: `${totalPurchases.toLocaleString()} YER`, icon: <ShoppingBag className="text-info" size={24} />, color: 'bg-info/10' },
+      ];
 
   const isLoading = customersLoading || loyaltyLoading;
 
@@ -783,11 +809,14 @@ const handleToggleStatus = (customer: Customer) => {
     <MainLayout activeItem="crm">
       <div className="space-y-6" dir={direction}>
         <ModuleHeader
-          eyebrow={language === 'ar' ? 'دورة العملاء' : 'Customer cycle'}
-          title={t.title}
-          description={language === 'ar' ? 'العملاء والصفقات والولاء والبريد في مركز واحد.' : 'Customers, deals, loyalty and email in one focused center.'}
+          eyebrow={isAgri ? language === 'ar' ? 'عملاء الاستثمار الزراعي' : 'Agricultural investors' : language === 'ar' ? 'دورة العملاء' : 'Customer cycle'}
+          title={isAgri ? language === 'ar' ? 'المستثمرون والعقود' : 'Investors & Contracts' : t.title}
+          description={isAgri ? language === 'ar' ? 'بيانات المستثمرين وكشوف العقود والتحصيلات وطريقة السداد.' : 'Investor data, contract statements, collections and payment frequency.' : language === 'ar' ? 'العملاء والصفقات والولاء والبريد في مركز واحد.' : 'Customers, deals, loyalty and email in one focused center.'}
           icon={<Crown className="h-5 w-5" />}
-          actions={<><Button variant="outline" onClick={() => setShowLoyaltySettings(true)} className="gap-2 rounded-lg"><Settings size={18} />{loyaltySettings.id ? t.editSettings : t.createSettings}</Button><Button onClick={() => setShowAddCustomer(true)} className="gap-2 rounded-lg"><Plus size={18} />{t.newCustomer}</Button></>}
+          actions={<>
+            {!isAgri && <Button variant="outline" onClick={() => setShowLoyaltySettings(true)} className="gap-2 rounded-lg"><Settings size={18} />{loyaltySettings.id ? t.editSettings : t.createSettings}</Button>}
+            <Button onClick={() => setShowAddCustomer(true)} className="gap-2 rounded-lg"><Plus size={18} />{isAgri ? language === 'ar' ? 'مستثمر جديد' : 'New investor' : t.newCustomer}</Button>
+          </>}
         />
 
         {/* Stats Cards */}
@@ -811,10 +840,12 @@ const handleToggleStatus = (customer: Customer) => {
 
         <Tabs value={activeTab} onValueChange={setActiveTab}>
           <ModuleTabs value={activeTab} onChange={setActiveTab} tabs={[
-            { value: 'customers', label: t.customers, icon: <Users size={16} /> },
-            { value: 'email', label: language === 'ar' ? 'إرسال بريد' : 'Send email', icon: <FileText size={16} /> },
-            { value: 'pipeline', label: language === 'ar' ? 'الصفقات والمراحل' : 'Pipeline & deals', icon: <TrendingUp size={16} /> },
-            { value: 'loyalty', label: t.loyaltyProgram, icon: <Crown size={16} /> },
+            { value: 'customers', label: isAgri ? language === 'ar' ? 'المستثمرون والعقود' : 'Investors & Contracts' : t.customers, icon: <Users size={16} /> },
+            ...(!isAgri ? [
+              { value: 'email', label: language === 'ar' ? 'إرسال بريد' : 'Send email', icon: <FileText size={16} /> },
+              { value: 'pipeline', label: language === 'ar' ? 'الصفقات والمراحل' : 'Pipeline & deals', icon: <TrendingUp size={16} /> },
+              { value: 'loyalty', label: t.loyaltyProgram, icon: <Crown size={16} /> },
+            ] : []),
           ]} />
           <TabsContent value="pipeline" className="mt-4">
             <CrmPipeline />
@@ -826,13 +857,13 @@ const handleToggleStatus = (customer: Customer) => {
               <CardHeader className="pb-3">
                 <div className="flex flex-col md:flex-row gap-4">
                   <div className="flex-1">
-                    <AdvancedFilter
+                    {!isAgri && <AdvancedFilter
                       fields={customerFilterFields}
                       values={customerFilters}
                       onChange={setCustomerFilters}
                       onReset={handleResetFilters}
                       language={language}
-                    />
+                    />}
                   </div>
                   <div className="flex items-center gap-2">
                     <div className="relative w-64">
@@ -864,8 +895,11 @@ const handleToggleStatus = (customer: Customer) => {
                         <TableHead>{t.phone}</TableHead>
                         <TableHead>{t.address}</TableHead>
                         <TableHead>{t.email}</TableHead>
-                        <TableHead>{t.loyaltyPoints}</TableHead>
-                        <TableHead>{t.totalPurchases}</TableHead>
+                        {!isAgri && <TableHead>{t.loyaltyPoints}</TableHead>}
+                        {!isAgri && <TableHead>{t.totalPurchases}</TableHead>}
+                        {isAgri && <TableHead>{language === 'ar' ? 'العقود' : 'Contracts'}</TableHead>}
+                        {isAgri && <TableHead>{language === 'ar' ? 'قيمة العقود' : 'Contract value'}</TableHead>}
+                        {isAgri && <TableHead>{language === 'ar' ? 'المتحصل / المتبقي' : 'Collected / Remaining'}</TableHead>}
                         <TableHead className="text-end">{t.actions}</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -889,6 +923,12 @@ const handleToggleStatus = (customer: Customer) => {
   ) : (
     filteredCustomers.map((customer: Customer) => {
       const tier = getLoyaltyTier(customer.point || 0);
+      const customerContracts = isAgri
+        ? agriContracts.filter((contract) => String(contract.customer_id) === String(customer.id))
+        : [];
+      const customerContractValue = customerContracts.reduce((sum, contract) => sum + Number(contract.grand_total || 0), 0);
+      const customerCollected = customerContracts.reduce((sum, contract) => sum + Number(contract.paid_amount || 0), 0);
+      const customerRemaining = customerContracts.reduce((sum, contract) => sum + Number(contract.remaining_amount || 0), 0);
       return (
         <TableRow key={customer.id}>
           <TableCell>
@@ -908,7 +948,7 @@ const handleToggleStatus = (customer: Customer) => {
           <TableCell dir="ltr">{customer.phone || '-'}</TableCell>
           <TableCell dir="ltr">{customer.address || '-'}</TableCell>
           <TableCell>{customer.email || '-'}</TableCell>
-          <TableCell>
+          {!isAgri && <TableCell>
             <div className="flex items-center gap-2">
               <Star size={16} className="text-warning fill-warning" />
               <span className="font-semibold">{customer.point || 0}</span>
@@ -917,14 +957,17 @@ const handleToggleStatus = (customer: Customer) => {
                 {tier.label}
               </Badge>
             </div>
-          </TableCell>
-          <TableCell>
+          </TableCell>}
+          {!isAgri && <TableCell>
             {Number(customer.total_purchases || 0).toLocaleString()} YER
-          </TableCell>
+          </TableCell>}
+          {isAgri && <TableCell><Badge variant="outline">{customerContracts.length}</Badge></TableCell>}
+          {isAgri && <TableCell className="font-semibold">{customerContractValue.toLocaleString()} YER</TableCell>}
+          {isAgri && <TableCell><span className="text-green-600">{customerCollected.toLocaleString()}</span><span className="text-muted-foreground"> / </span><span className="text-amber-600">{customerRemaining.toLocaleString()}</span></TableCell>}
           <TableCell className="text-end">
             <div className="flex items-center justify-end gap-2">
               {/* Switch Active/Inactive */}
-              <div className="flex items-center gap-2">
+              {!isAgri && <div className="flex items-center gap-2">
                 <Switch
                   checked={customer.active === true}
                   onCheckedChange={() => handleToggleStatus(customer)}
@@ -934,7 +977,7 @@ const handleToggleStatus = (customer: Customer) => {
                 <span className={`text-xs font-medium ${customer.active === true ? 'text-green-600' : 'text-red-600'}`}>
                   {customer.active === true ? 'active' : ' inactive'}
                 </span>
-              </div>
+              </div>}
 
               {/* Edit Button */}
               <Button
@@ -953,7 +996,7 @@ const handleToggleStatus = (customer: Customer) => {
               </Button>
 
               {/* Redeem Points Button */}
-              <Button
+              {!isAgri && <Button
                 variant="outline"
                 size="sm"
                 onClick={() => setShowRedeemPoints(customer.id)}
@@ -962,7 +1005,7 @@ const handleToggleStatus = (customer: Customer) => {
               >
                 <Gift size={14} />
                 {t.redeemPoints}
-              </Button>
+              </Button>}
 
               {/* Delete Button */}
               <Button
@@ -1335,7 +1378,50 @@ const handleToggleStatus = (customer: Customer) => {
 <Dialog open={!!statementCustomerId} onOpenChange={() => setStatementCustomerId(null)}>
   <DialogContent className="w-[calc(100vw-2rem)] max-w-5xl max-h-[90vh] overflow-y-auto" dir={direction}>
     <DialogHeader><DialogTitle>{language === 'ar' ? 'كشف حساب العميل 360°' : 'Customer 360 Statement'}</DialogTitle></DialogHeader>
-    {statementLoading ? <div className="py-10 text-center text-muted-foreground">{language === 'ar' ? 'جاري تحميل كل المعاملات...' : 'Loading transactions...'}</div> : customerStatement && <div className="space-y-5">
+    {isAgri ? (() => {
+      const investorContracts = agriContracts.filter((contract) => String(contract.customer_id) === String(statementCustomerId));
+      const investor = customers.find((customer: Customer) => String(customer.id) === String(statementCustomerId));
+      return <div className="space-y-5">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <div className="rounded-lg border bg-muted/30 p-3"><p className="text-xs text-muted-foreground">{language === 'ar' ? 'المستثمر' : 'Investor'}</p><p className="mt-1 font-bold">{investor?.name || '—'}</p></div>
+          <div className="rounded-lg border bg-muted/30 p-3"><p className="text-xs text-muted-foreground">{language === 'ar' ? 'العقود' : 'Contracts'}</p><p className="mt-1 font-bold">{investorContracts.length}</p></div>
+          <div className="rounded-lg border bg-muted/30 p-3"><p className="text-xs text-muted-foreground">{language === 'ar' ? 'قيمة العقود' : 'Contract value'}</p><p className="mt-1 font-bold">{investorContracts.reduce((sum, contract) => sum + Number(contract.grand_total || 0), 0).toLocaleString()} YER</p></div>
+          <div className="rounded-lg border bg-muted/30 p-3"><p className="text-xs text-muted-foreground">{language === 'ar' ? 'المتحصل / المتبقي' : 'Collected / Remaining'}</p><p className="mt-1 font-bold text-green-600">{investorContracts.reduce((sum, contract) => sum + Number(contract.paid_amount || 0), 0).toLocaleString()} / <span className="text-amber-600">{investorContracts.reduce((sum, contract) => sum + Number(contract.remaining_amount || 0), 0).toLocaleString()}</span></p></div>
+        </div>
+        <div className="overflow-x-auto rounded-lg border">
+          <Table className="min-w-[980px]">
+            <TableHeader><TableRow>
+              <TableHead>{language === 'ar' ? 'العقد' : 'Contract'}</TableHead>
+              <TableHead>{language === 'ar' ? 'الأرض' : 'Land'}</TableHead>
+              <TableHead>{language === 'ar' ? 'الإجمالي' : 'Total'}</TableHead>
+              <TableHead>{language === 'ar' ? 'المحصل' : 'Collected'}</TableHead>
+              <TableHead>{language === 'ar' ? 'المتبقي' : 'Remaining'}</TableHead>
+              <TableHead>{language === 'ar' ? 'طريقة السداد' : 'Payment method'}</TableHead>
+              <TableHead>{language === 'ar' ? 'الحالة' : 'Status'}</TableHead>
+              <TableHead>{language === 'ar' ? 'الإجراء' : 'Action'}</TableHead>
+            </TableRow></TableHeader>
+            <TableBody>
+              {investorContracts.map((contract) => <TableRow key={contract.id}>
+                <TableCell dir="ltr" className="font-medium">{contract.contract_number}</TableCell>
+                <TableCell>{contract.plots.map((plot) => `${plot.location_name || '-'} — ${language === 'ar' ? 'قطعة' : 'Plot'} ${plot.plot_number}`).join(' | ')}</TableCell>
+                <TableCell>{Number(contract.grand_total).toLocaleString()} YER</TableCell>
+                <TableCell className="text-green-600">{Number(contract.paid_amount).toLocaleString()} YER</TableCell>
+                <TableCell className="text-amber-600">{Number(contract.remaining_amount).toLocaleString()} YER</TableCell>
+                <TableCell>{language === 'ar' ? FREQUENCY_LABELS[contract.payment_frequency].ar : FREQUENCY_LABELS[contract.payment_frequency].en}</TableCell>
+                <TableCell><Badge variant={contract.status === 'active' ? 'default' : 'secondary'}>{contract.status === 'active' ? language === 'ar' ? 'نشط' : 'Active' : language === 'ar' ? 'ملغي' : 'Cancelled'}</Badge></TableCell>
+                <TableCell>
+                  {contract.status === 'active' && contract.installments.find((installment) => Number(installment.remaining) > 0) ? (() => {
+                    const installment = contract.installments.find((item) => Number(item.remaining) > 0)!;
+                    return <Button size="sm" className="gap-1" onClick={() => submitAgriCollection(contract, installment.id)}><Wallet size={14} />{language === 'ar' ? 'تحصيل' : 'Collect'}</Button>;
+                  })() : <span className="text-xs text-muted-foreground">—</span>}
+                </TableCell>
+              </TableRow>)}
+            </TableBody>
+          </Table>
+        </div>
+        {agriContractsLoading && <p className="text-sm text-muted-foreground">{language === 'ar' ? 'جاري تحميل العقود...' : 'Loading contracts...'}</p>}
+      </div>;
+    })() : statementLoading ? <div className="py-10 text-center text-muted-foreground">{language === 'ar' ? 'جاري تحميل كل المعاملات...' : 'Loading transactions...'}</div> : customerStatement && <div className="space-y-5">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
         {[['المعاملات', customerStatement.summary.transactions_count], ['إجمالي المشتريات', `${Number(customerStatement.summary.total_purchases).toLocaleString()} YER`], ['المدفوع', `${Number(customerStatement.summary.total_paid).toLocaleString()} YER`], ['المتبقي', `${Number(customerStatement.summary.outstanding_balance).toLocaleString()} YER`], ['المتاح الائتماني', `${Number(customerStatement.summary.available_credit).toLocaleString()} YER`], ['نقاط الولاء', Number(customerStatement.customer?.loyalty_points ?? customerStatement.customer?.point ?? 0).toLocaleString()]].map(([label, value]) => <div key={String(label)} className="rounded-lg border bg-muted/30 p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 font-bold">{value}</p></div>)}
       </div>

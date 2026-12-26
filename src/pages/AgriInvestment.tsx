@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useReactToPrint } from "react-to-print";
 import { toast } from "sonner";
@@ -43,6 +44,7 @@ interface AgriInvestmentProps {
 const AgriInvestment: React.FC<AgriInvestmentProps> = ({ mode = "overview" }) => {
   const { language } = useLanguage();
   const ar = language === "ar";
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
 
   const [search, setSearch] = useState("");
@@ -173,6 +175,20 @@ const AgriInvestment: React.FC<AgriInvestmentProps> = ({ mode = "overview" }) =>
     mutationFn: () => agriService.createService({ name: svcName, name_ar: svcName }),
     onSuccess: () => { toast.success(ar ? "تمت إضافة الخدمة" : "Service added"); setSvcName(""); invalidate(); },
     onError: (e) => toast.error(apiErrorMessage(e, ar ? "تعذر إضافة الخدمة" : "Failed to add service")),
+  });
+
+  const updateLocationMutation = useMutation({
+    mutationFn: ({ id, name, total }: { id: number; name: string; total: number }) =>
+      agriService.updateLocation(id, { name, total_feddan: total }),
+    onSuccess: () => { toast.success(ar ? "تم تعديل المكان" : "Location updated"); invalidate(); },
+    onError: (e) => toast.error(apiErrorMessage(e, ar ? "تعذر تعديل المكان" : "Failed to update location")),
+  });
+
+  const updateServiceMutation = useMutation({
+    mutationFn: ({ id, name }: { id: number; name: string }) =>
+      agriService.updateService(id, { name, name_ar: name }),
+    onSuccess: () => { toast.success(ar ? "تم تعديل الخدمة" : "Service updated"); invalidate(); },
+    onError: (e) => toast.error(apiErrorMessage(e, ar ? "تعذر تعديل الخدمة" : "Failed to update service")),
   });
 
   function resetForm() {
@@ -337,7 +353,7 @@ const AgriInvestment: React.FC<AgriInvestmentProps> = ({ mode = "overview" }) =>
                 { label: ar ? "عقود الاستثمار" : "Investment contracts", description: ar ? "الحجوزات والعقود والتحصيلات" : "Bookings, contracts and collections", path: "/agri-investment/contracts", icon: FileText },
                 { label: ar ? "إدارة المحاصيل" : "Crop catalog", description: ar ? "المحاصيل المتاحة للعقود" : "Crops available for contracts", path: "/inventory", icon: Sprout },
               ].map((item) => (
-                <button key={item.path} type="button" onClick={() => window.location.assign(item.path)} className="flex min-h-28 items-center gap-4 rounded-2xl border bg-card p-5 text-start shadow-sm transition hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-lg">
+                <button key={item.path} type="button" onClick={() => navigate(item.path)} className="flex min-h-28 items-center gap-4 rounded-2xl border bg-card p-5 text-start shadow-sm transition hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-lg">
                   <item.icon className="h-8 w-8 text-green-600" />
                   <div><p className="font-bold">{item.label}</p><p className="mt-1 text-xs text-muted-foreground">{item.description}</p></div>
                 </button>
@@ -719,40 +735,14 @@ const AgriInvestment: React.FC<AgriInvestmentProps> = ({ mode = "overview" }) =>
           <DialogHeader>
             <DialogTitle>{ar ? "إعدادات الاستثمار الزراعي" : "Agri Investment Settings"}</DialogTitle>
             <DialogDescription>
-              {ar ? "نوع النشاط بيغيّر واجهة السيستم. والأراضي والخدمات الثانوية بتتعرّف من هنا." : "Business type changes the system interface. Lands and secondary services are defined here."}
+              {ar ? "إدارة المواقع والأراضي والخدمات الثانوية الخاصة بالاستثمار الزراعي." : "Manage land locations and secondary agricultural investment services."}
             </DialogDescription>
           </DialogHeader>
-          <Tabs defaultValue="type">
-            <TabsList className="grid w-full grid-cols-3">
-              <TabsTrigger value="type">{ar ? "نوع النشاط" : "Business Type"}</TabsTrigger>
+          <Tabs defaultValue="lands">
+          <TabsList className="grid w-full grid-cols-2">
               <TabsTrigger value="lands">{ar ? "الأراضي" : "Lands"}</TabsTrigger>
               <TabsTrigger value="services">{ar ? "الخدمات الثانوية" : "Secondary Services"}</TabsTrigger>
             </TabsList>
-
-            <TabsContent value="type" className="space-y-3 pt-3">
-              <div>
-                <Label>{ar ? "نوع نشاط السيستم (Business Type)" : "System Business Type"}</Label>
-                <Select value={businessType} onValueChange={setBusinessType}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {(settingsQ.data?.business_types ?? [
-                      { value: "general", label: "عام" },
-                      { value: "agri_investment", label: "استثمار زراعي" },
-                    ]).map((t) => (
-                      <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <p className="text-xs text-muted-foreground mt-1">
-                  {ar
-                    ? "لما تختار «استثمار زراعي» وتدوس حفظ، تظهر قائمة «الاستثمار الزراعي» في السايد بار."
-                    : "When you select “Agri Investment” and save, the Agri Investment menu appears in the sidebar."}
-                </p>
-              </div>
-              <Button onClick={() => settingsMutation.mutate()} disabled={settingsMutation.isPending}>
-                {ar ? "حفظ نوع النشاط" : "Save business type"}
-              </Button>
-            </TabsContent>
 
             <TabsContent value="lands" className="space-y-3 pt-3">
               <div className="grid gap-2 md:grid-cols-3">
@@ -766,13 +756,26 @@ const AgriInvestment: React.FC<AgriInvestmentProps> = ({ mode = "overview" }) =>
                 {locations.map((l) => (
                   <div key={l.id} className="flex items-center justify-between rounded border p-2 text-sm">
                     <span><b>{l.name}</b> — {fmt(l.total_feddan)} {ar ? "فدان" : "feddan"} ({ar ? "متاح" : "avail"} {fmt(l.available_feddan)})</span>
-                    <Button size="sm" variant="ghost" onClick={() => {
-                      if (window.confirm(ar ? "حذف المكان؟" : "Delete location?")) {
-                        agriService.deleteLocation(l.id).then(() => { toast.success(ar ? "تم الحذف" : "Deleted"); invalidate(); }).catch((e) => toast.error(apiErrorMessage(e, "Error")));
-                      }
-                    }}>
-                      <Trash2 className="h-4 w-4 text-destructive" />
-                    </Button>
+                    <div className="flex items-center gap-1">
+                      <Button size="sm" variant="ghost" title={ar ? "تعديل المكان" : "Edit location"} onClick={() => {
+                        const name = window.prompt(ar ? "اسم المكان" : "Location name", l.name);
+                        if (!name?.trim()) return;
+                        const totalText = window.prompt(ar ? "إجمالي الفدادين" : "Total feddans", String(l.total_feddan));
+                        if (totalText === null) return;
+                        const total = num(totalText);
+                        if (total <= 0) return toast.error(ar ? "عدد الفدادين غير صحيح" : "Invalid feddans");
+                        updateLocationMutation.mutate({ id: l.id, name: name.trim(), total });
+                      }}>
+                        <Pencil className="h-4 w-4" />
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => {
+                        if (window.confirm(ar ? "حذف المكان؟" : "Delete location?")) {
+                          agriService.deleteLocation(l.id).then(() => { toast.success(ar ? "تم الحذف" : "Deleted"); invalidate(); }).catch((e) => toast.error(apiErrorMessage(e, "Error")));
+                        }
+                      }}>
+                        <Trash2 className="h-4 w-4 text-destructive" />
+                      </Button>
+                    </div>
                   </div>
                 ))}
                 {locations.length === 0 && <p className="text-sm text-muted-foreground">{ar ? "لا توجد أماكن بعد" : "No locations yet"}</p>}
@@ -790,13 +793,21 @@ const AgriInvestment: React.FC<AgriInvestmentProps> = ({ mode = "overview" }) =>
                 {services.map((s) => (
                   <div key={s.id} className="flex items-center justify-between rounded border p-2 text-sm">
                     <span>{ar ? (s.name_ar || s.name) : s.name}</span>
-                    <Button size="sm" variant="ghost" onClick={() => {
-                      if (window.confirm(ar ? "حذف الخدمة؟" : "Delete service?")) {
-                        agriService.deleteService(s.id).then(() => { toast.success(ar ? "تم الحذف" : "Deleted"); invalidate(); }).catch((e) => toast.error(apiErrorMessage(e, "Error")));
-                      }
-                    }}>
-                      <Trash2 className="h-4 w-4 text-destructive" />
-                    </Button>
+                    <div className="flex items-center gap-1">
+                      <Button size="sm" variant="ghost" title={ar ? "تعديل الخدمة" : "Edit service"} onClick={() => {
+                        const name = window.prompt(ar ? "اسم الخدمة" : "Service name", ar ? (s.name_ar || s.name) : s.name);
+                        if (name?.trim()) updateServiceMutation.mutate({ id: s.id, name: name.trim() });
+                      }}>
+                        <Pencil className="h-4 w-4" />
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => {
+                        if (window.confirm(ar ? "حذف الخدمة؟" : "Delete service?")) {
+                          agriService.deleteService(s.id).then(() => { toast.success(ar ? "تم الحذف" : "Deleted"); invalidate(); }).catch((e) => toast.error(apiErrorMessage(e, "Error")));
+                        }
+                      }}>
+                        <Trash2 className="h-4 w-4 text-destructive" />
+                      </Button>
+                    </div>
                   </div>
                 ))}
                 {services.length === 0 && <p className="text-sm text-muted-foreground">{ar ? "لا توجد خدمات بعد. ضيف الـ6 خدمات الثابتين هنا." : "No services yet. Add the 6 fixed services here."}</p>}
