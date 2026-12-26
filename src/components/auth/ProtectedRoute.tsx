@@ -98,6 +98,8 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children }) => {
     '/representative': 'representative',
     '/projects': 'projects',
     '/agri-investment': 'agri_investment',
+    '/agri-investment/contracts': 'agri_investment',
+    '/agri-investment/locations': 'agri_investment',
     '/workflow': 'workflow',
     '/access-control': 'access_control',
     '/ai-assistant': 'ai_assistant',
@@ -105,7 +107,7 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children }) => {
   };
   const requiredModule = moduleForPath[location.pathname];
   const isAgriTenant = user.business_type === 'agri_investment';
-  const agriAllowedPaths = ['/agri-investment', '/dashboard', '/crm', '/purchasing', '/finance', '/hr', '/reports', '/settings', '/my-access', '/auth'];
+  const agriAllowedPaths = ['/agri-investment', '/agri-investment/contracts', '/agri-investment/locations', '/inventory', '/dashboard', '/crm', '/purchasing', '/finance', '/hr', '/reports', '/settings', '/my-access', '/auth'];
   if (isAgriTenant && !agriAllowedPaths.includes(location.pathname)) {
     return <Navigate to="/agri-investment" replace />;
   }

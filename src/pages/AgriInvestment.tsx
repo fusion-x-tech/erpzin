@@ -4,7 +4,7 @@ import { useReactToPrint } from "react-to-print";
 import { toast } from "sonner";
 import {
   Sprout, Plus, MapPin, Eye, Printer, Ban, Wallet, Trash2, Pencil,
-  Search, Ruler, Layers, BadgePercent,
+  Search, Ruler, Layers, BadgePercent, Users, FileText, CircleDollarSign,
 } from "lucide-react";
 import MainLayout from "@/components/layout/MainLayout";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -34,7 +34,13 @@ interface CropRow { product_id: string; feddan: string; total_price: string }
 interface PlotRow { agri_location_id: string; plot_number: string; feddan: string; crops: CropRow[] }
 interface ServiceRow { agri_service_id: string; price: string }
 
-const AgriInvestment: React.FC = () => {
+type AgriPageMode = "overview" | "contracts" | "locations";
+
+interface AgriInvestmentProps {
+  mode?: AgriPageMode;
+}
+
+const AgriInvestment: React.FC<AgriInvestmentProps> = ({ mode = "overview" }) => {
   const { language } = useLanguage();
   const ar = language === "ar";
   const queryClient = useQueryClient();
@@ -254,6 +260,12 @@ const AgriInvestment: React.FC = () => {
       : f;
 
   const isAgri = (settingsQ.data?.business_type ?? "general") === "agri_investment";
+  const totalFeddans = locations.reduce((sum, loc) => sum + num(loc.total_feddan), 0);
+  const bookedFeddans = locations.reduce((sum, loc) => sum + num(loc.used_feddan), 0);
+  const availableFeddans = locations.reduce((sum, loc) => sum + num(loc.available_feddan), 0);
+  const activeContracts = contracts.filter((contract) => contract.status === "active").length;
+  const totalContractValue = contracts.reduce((sum, contract) => sum + num(contract.grand_total), 0);
+  const totalCollected = contracts.reduce((sum, contract) => sum + num(contract.paid_amount), 0);
 
   return (
     <MainLayout>
@@ -262,22 +274,32 @@ const AgriInvestment: React.FC = () => {
           <div>
             <h1 className="text-3xl font-bold text-foreground flex items-center gap-2">
               <Sprout className="h-8 w-8 text-green-600" />
-              {ar ? "الاستثمار الزراعي" : "Agri Investment"}
+              {mode === "locations"
+                ? ar ? "الأراضي والمواقع" : "Lands & Locations"
+                : mode === "contracts"
+                  ? ar ? "عقود الاستثمار" : "Investment Contracts"
+                  : ar ? "الاستثمار الزراعي" : "Agri Investment"}
             </h1>
             <p className="text-muted-foreground mt-1">
-              {ar
-                ? "عقود حجز الأراضي: المكان ورقم القطعة والمحاصيل والخدمات الثانوية وجدول الدفع"
-                : "Land booking contracts: location, plot number, crops, secondary services and payment schedule"}
+              {mode === "locations"
+                ? ar ? "مساحات المواقع والحجوزات المتاحة لكل أرض" : "Location areas and available bookings"
+                : mode === "contracts"
+                  ? ar ? "إدارة عقود الحجز والمحاصيل والتحصيلات" : "Manage bookings, crops and collections"
+                  : ar ? "ملخص الاستثمار الزراعي والتنقل السريع للأقسام" : "Agricultural investment overview and quick navigation"}
             </p>
           </div>
           <div className="flex gap-2">
-            <Button variant="outline" onClick={() => setShowSettings(true)}>
-              {ar ? "إعدادات نوع النشاط والأراضي" : "Business type & lands"}
-            </Button>
-            <Button onClick={() => setShowForm(true)}>
-              <Plus className="h-4 w-4 me-2" />
-              {ar ? "عقد جديد" : "New Contract"}
-            </Button>
+            {mode === "locations" && (
+              <Button variant="outline" onClick={() => setShowSettings(true)}>
+                {ar ? "إدارة المواقع والخدمات" : "Manage locations & services"}
+              </Button>
+            )}
+            {mode === "contracts" && (
+              <Button onClick={() => setShowForm(true)}>
+                <Plus className="h-4 w-4 me-2" />
+                {ar ? "عقد جديد" : "New Contract"}
+              </Button>
+            )}
           </div>
         </div>
 
@@ -291,6 +313,41 @@ const AgriInvestment: React.FC = () => {
           </Card>
         )}
 
+        {mode === "overview" && (
+          <>
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+              {[
+                { label: ar ? "المواقع" : "Locations", value: locations.length, icon: MapPin, accent: "text-emerald-600" },
+                { label: ar ? "إجمالي الفدادين" : "Total feddans", value: fmt(totalFeddans), icon: Ruler, accent: "text-blue-600" },
+                { label: ar ? "المحجوز" : "Booked", value: fmt(bookedFeddans), icon: Layers, accent: "text-amber-600" },
+                { label: ar ? "المتاح" : "Available", value: fmt(availableFeddans), icon: Sprout, accent: "text-green-600" },
+                { label: ar ? "العقود النشطة" : "Active contracts", value: activeContracts, icon: FileText, accent: "text-violet-600" },
+              ].map(({ label, value, icon: Icon, accent }) => (
+                <Card key={label} className="border-border/70 shadow-sm">
+                  <CardContent className="flex items-center gap-3 p-4">
+                    <span className={`rounded-xl bg-muted p-3 ${accent}`}><Icon className="h-5 w-5" /></span>
+                    <div><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-xl font-bold">{value}</p></div>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+            <div className="grid gap-4 md:grid-cols-3">
+              {[
+                { label: ar ? "الأراضي والمواقع" : "Lands & locations", description: ar ? "مساحات الأرض والحجوزات المتاحة" : "Land areas and available bookings", path: "/agri-investment/locations", icon: MapPin },
+                { label: ar ? "عقود الاستثمار" : "Investment contracts", description: ar ? "الحجوزات والعقود والتحصيلات" : "Bookings, contracts and collections", path: "/agri-investment/contracts", icon: FileText },
+                { label: ar ? "إدارة المحاصيل" : "Crop catalog", description: ar ? "المحاصيل المتاحة للعقود" : "Crops available for contracts", path: "/inventory", icon: Sprout },
+              ].map((item) => (
+                <button key={item.path} type="button" onClick={() => window.location.assign(item.path)} className="flex min-h-28 items-center gap-4 rounded-2xl border bg-card p-5 text-start shadow-sm transition hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-lg">
+                  <item.icon className="h-8 w-8 text-green-600" />
+                  <div><p className="font-bold">{item.label}</p><p className="mt-1 text-xs text-muted-foreground">{item.description}</p></div>
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+
+        {mode === "locations" && (
+        <div>
         {/* Locations overview */}
         <div className="grid gap-4 md:grid-cols-2">
           {locations.map((loc) => (
@@ -328,8 +385,11 @@ const AgriInvestment: React.FC = () => {
             </Card>
           )}
         </div>
+        </div>
+        )}
 
         {/* Contracts table */}
+        {mode === "contracts" && (
         <Card>
           <CardHeader>
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -411,6 +471,7 @@ const AgriInvestment: React.FC = () => {
             )}
           </CardContent>
         </Card>
+        )}
       </div>
 
       {/* ---------- New contract dialog ---------- */}

@@ -212,6 +212,22 @@ export const PAGES: PagePermission[] = [
     allowedRoles: ['admin', 'Manager', 'Accountant', 'Sales'],
   },
   {
+    id: 'agri-contracts',
+    path: '/agri-investment/contracts',
+    label: 'Investment Contracts',
+    labelAr: 'عقود الاستثمار',
+    icon: 'FileText',
+    allowedRoles: ['admin', 'Manager', 'Accountant', 'Sales'],
+  },
+  {
+    id: 'agri-locations',
+    path: '/agri-investment/locations',
+    label: 'Lands & Locations',
+    labelAr: 'الأراضي والمواقع',
+    icon: 'MapPin',
+    allowedRoles: ['admin', 'Manager', 'Accountant', 'Sales'],
+  },
+  {
     id: 'projects',
     path: '/projects',
     label: 'Projects',

@@ -121,6 +121,8 @@ const App = () => (
                 <Route path="/representative" element={<ProtectedRoute><RepresentativeDashboard /></ProtectedRoute>} />
                 <Route path="/projects" element={<ProtectedRoute><Projects /></ProtectedRoute>} />
                 <Route path="/agri-investment" element={<ProtectedRoute><AgriInvestment /></ProtectedRoute>} />
+                <Route path="/agri-investment/contracts" element={<ProtectedRoute><AgriInvestment mode="contracts" /></ProtectedRoute>} />
+                <Route path="/agri-investment/locations" element={<ProtectedRoute><AgriInvestment mode="locations" /></ProtectedRoute>} />
                 <Route path="/workflow" element={<ProtectedRoute><Workflow /></ProtectedRoute>} />
                 <Route path="/super-admin" element={<ProtectedRoute><SuperAdmin /></ProtectedRoute>} />
                 <Route path="/POSRetrun" element={<ProtectedRoute><POSRetrun /></ProtectedRoute>} />

@@ -26,6 +26,7 @@ const Dashboard: React.FC = () => {
   const [to, setTo] = useState(new Date().toISOString().slice(0, 10));
   const { revenueReport, dashboardMetrics, recentTransactions, isLoading, dashboardSummary, lowStockProducts, recentPurchases, treasuries, attendanceRecords, openCashierShifts, financialReport } = useDashboardData({ from, to });
   const ar = language === 'ar';
+  const isAgri = user?.business_type === 'agri_investment';
   const firstName = user?.email?.split('@')[0] || (ar ? 'المستخدم' : 'there');
   const summary = dashboardSummary;
   const now = new Date();
@@ -39,6 +40,9 @@ const Dashboard: React.FC = () => {
 
   const moduleByPage: Record<string, string> = {
     automotive: 'automotive_service', inventory: 'inventory', sales: 'sales', purchasing: 'purchasing', finance: 'finance', hr: 'hr', crm: 'crm',
+    'agri-investment': 'agri_investment',
+    'agri-contracts': 'agri_investment',
+    'agri-locations': 'agri_investment',
     whatsapp: 'whatsapp', 'google-integrations': 'google_calendar', calendar: 'google_calendar', tasks: 'google_calendar', reports: 'reports',
     'employee-financial-reports': 'employee_financial_reports', 'unified-financial-reports': 'reports', 'warehouse-reports': 'warehouse_reports',
     'inventory-transfer-requests': 'inventory_transfer_requests', industries: 'industries', manufacturing: 'manufacturing', manufacturingSetup: 'manufacturing',
@@ -61,7 +65,9 @@ const Dashboard: React.FC = () => {
   });
   const visiblePages = user ? Array.from(new Map([...rolePages, ...permissionPages].map((page) => [page.id, page])).values()).filter((page) => {
     if (page.id === 'dashboard' || (page.id === 'access-control' && !user.super_admin && user.role?.toLowerCase() !== 'admin')) return false;
-    if (user.super_admin) return true;
+    if (isAgri && !['agri-investment', 'agri-contracts', 'agri-locations', 'crm', 'purchasing', 'finance', 'hr', 'reports', 'settings', 'my-access', 'inventory'].includes(page.id)) return false;
+    if (!isAgri && ['agri-investment', 'agri-contracts', 'agri-locations'].includes(page.id)) return false;
+    if (user.super_admin) return !isAgri || ['agri-investment', 'agri-contracts', 'agri-locations', 'crm', 'purchasing', 'finance', 'hr', 'reports', 'settings', 'my-access', 'inventory'].includes(page.id);
     if (['manufacturing', 'manufacturingSetup'].includes(page.id) && user.business_type !== 'manufacturing') return false;
     if (page.id === 'projects' && user.business_type !== 'contracting') return false;
     const module = moduleByPage[page.id];
@@ -69,12 +75,19 @@ const Dashboard: React.FC = () => {
     return !module || enabledModules.includes(module);
   }) : [];
   const pagesById = new Map(visiblePages.map((page) => [page.id, page]));
-  const launcherGroups = [
-    { title: ar ? 'التشغيل والمبيعات' : 'Operations & Sales', ids: ['pos', 'posreturn', 'sales', 'purchasing', 'inventory', 'inventory-transfer-requests', 'automotive', 'manufacturing', 'manufacturingSetup', 'industries'] },
-    { title: ar ? 'العملاء وفريق العمل' : 'Customers & Team', ids: ['crm', 'representative', 'hr', 'projects', 'tasks', 'calendar', 'whatsapp', 'google-integrations'] },
-    { title: ar ? 'المالية والتقارير' : 'Finance & Reports', ids: ['finance', 'reports', 'unified-financial-reports', 'employee-financial-reports', 'warehouse-reports', 'productLedger'] },
-    { title: ar ? 'إدارة النظام' : 'Workspace & Admin', ids: ['workflow', 'aiAssistant', 'my-access', 'access-control', 'settings'] },
-  ].map((group) => ({ ...group, pages: group.ids.map((id) => pagesById.get(id)).filter((page) => page !== undefined) }))
+  const launcherGroups = (isAgri
+    ? [
+        { title: ar ? 'الاستثمار الزراعي' : 'Agricultural Investment', ids: ['agri-investment', 'agri-locations', 'agri-contracts', 'inventory'] },
+        { title: ar ? 'العملاء وفريق العمل' : 'Customers & Team', ids: ['crm', 'hr'] },
+        { title: ar ? 'المالية والمشتريات والتقارير' : 'Finance, Purchasing & Reports', ids: ['purchasing', 'finance', 'reports'] },
+        { title: ar ? 'إدارة النظام' : 'Workspace & Admin', ids: ['settings', 'my-access'] },
+      ]
+    : [
+        { title: ar ? 'التشغيل والمبيعات' : 'Operations & Sales', ids: ['pos', 'posreturn', 'sales', 'purchasing', 'inventory', 'inventory-transfer-requests', 'automotive', 'manufacturing', 'manufacturingSetup', 'industries'] },
+        { title: ar ? 'العملاء وفريق العمل' : 'Customers & Team', ids: ['crm', 'representative', 'hr', 'projects', 'tasks', 'calendar', 'whatsapp', 'google-integrations'] },
+        { title: ar ? 'المالية والتقارير' : 'Finance & Reports', ids: ['finance', 'reports', 'unified-financial-reports', 'employee-financial-reports', 'warehouse-reports', 'productLedger'] },
+        { title: ar ? 'إدارة النظام' : 'Workspace & Admin', ids: ['workflow', 'aiAssistant', 'my-access', 'access-control', 'settings'] },
+      ]).map((group) => ({ ...group, pages: group.ids.map((id) => pagesById.get(id)).filter((page) => page !== undefined) }))
     .filter((group) => group.pages.length > 0);
   const LauncherIcon = ({ name }: { name: string }) => {
     const icons = LucideIcons as unknown as Record<string, React.ComponentType<{ className?: string }>>;
@@ -145,6 +158,27 @@ const Dashboard: React.FC = () => {
           ))}
         </section>
 
+        {isAgri ? (
+          <section className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+            {[
+              { path: '/agri-investment/contracts', label: ar ? 'عقود الاستثمار' : 'Investment contracts', icon: 'FileText' },
+              { path: '/agri-investment/locations', label: ar ? 'الأراضي والمواقع' : 'Lands & locations', icon: 'MapPin' },
+              { path: '/inventory', label: ar ? 'المحاصيل' : 'Crops', icon: 'Sprout' },
+              { path: '/crm', label: ar ? 'عملاء الاستثمار' : 'Investment customers', icon: 'Users' },
+              { path: '/hr', label: ar ? 'فريق العمل' : 'Team', icon: 'UsersRound' },
+            ].map((item) => {
+              const Icon = (LucideIcons as unknown as Record<string, React.ComponentType<{ className?: string }>>)[item.icon] || BriefcaseBusiness;
+              return (
+                <button key={item.path} type="button" onClick={() => navigate(item.path)} className="group flex min-h-32 items-center gap-4 rounded-2xl border bg-card p-5 text-start shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-lg">
+                  <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"><Icon className="h-7 w-7" /></span>
+                  <div><p className="font-bold">{item.label}</p><p className="mt-1 text-xs text-muted-foreground">{ar ? 'افتح صفحة القسم' : 'Open section'}</p></div>
+                  <ArrowUpRight className="ms-auto h-5 w-5 text-muted-foreground/50 group-hover:text-primary" />
+                </button>
+              );
+            })}
+          </section>
+        ) : (
+          <>
         <section className="flex flex-wrap items-end gap-3 rounded-xl border bg-card p-4 shadow-sm">
           <div><label className="mb-1 block text-xs text-muted-foreground">{ar ? 'من تاريخ' : 'From'}</label><input type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} className="h-10 rounded-md border bg-background px-3 text-sm" /></div>
           <div><label className="mb-1 block text-xs text-muted-foreground">{ar ? 'إلى تاريخ' : 'To'}</label><input type="date" value={to} min={from} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setTo(e.target.value)} className="h-10 rounded-md border bg-background px-3 text-sm" /></div>
@@ -209,6 +243,8 @@ const Dashboard: React.FC = () => {
 
         <section className="grid grid-cols-1 gap-4 lg:grid-cols-2"><Card className="dashboard-data-card"><CardHeader><CardTitle>{ar ? 'أداء الفئات' : 'Category performance'}</CardTitle></CardHeader><CardContent><CategoryPerformanceChart categories={revenueReport?.top_categories || []} /></CardContent></Card><Card className="dashboard-data-card"><CardHeader><CardTitle>{ar ? 'آخر العمليات' : 'Recent activity'}</CardTitle></CardHeader><CardContent><RecentTransactions transactions={recentTransactions} /></CardContent></Card></section>
         <section className="grid grid-cols-1 gap-4"><Card className="dashboard-data-card"><CardHeader><CardTitle>{ar ? 'الإيراد حسب الفرع' : 'Revenue by branch'}</CardTitle></CardHeader><CardContent><BranchRevenueChart branches={revenueReport?.branch_revenues || []} /></CardContent></Card></section>
+          </>
+        )}
       </div>
     </MainLayout>
   );

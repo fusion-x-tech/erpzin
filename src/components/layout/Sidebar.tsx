@@ -72,6 +72,9 @@ const getIcon = (iconName: string) => {
     BrainCircuit: Icons.BrainCircuit,
     KeyRound: Icons.KeyRound,
     FlaskConical: Icons.FlaskConical,
+    Sprout: Icons.Sprout,
+    MapPin: Icons.MapPin,
+    FileText: Icons.FileText,
   };
   
   const Icon = icons[iconName] || Icons.LayoutDashboard;
@@ -102,6 +105,9 @@ const navDescriptions: Record<string, { ar: string; en: string }> = {
   manufacturingSetup: { ar: 'إعداد الوصفات والمواد ومراحل التصنيع', en: 'Configure recipes, materials and manufacturing stages' },
   productLedger: { ar: 'كشف كل حركة وعمليات شراء وبيع للمنتج', en: 'View every purchase, sale and movement of a product' },
   representative: { ar: 'عمولات المندوب وفواتيره وأداؤه وبيانات عملائه', en: 'Representative invoices, performance, customers and commissions' },
+  'agri-investment': { ar: 'إدارة المواقع والأراضي والمحاصيل والحجوزات والعقود', en: 'Manage locations, land, crops, bookings and contracts' },
+  'agri-contracts': { ar: 'إنشاء العقود ومتابعة الحجز والتحصيلات وطباعة العقود', en: 'Create contracts and manage bookings, collections and printing' },
+  'agri-locations': { ar: 'إدارة مواقع الأراضي والمساحات المحجوزة والمتاحة', en: 'Manage land locations and booked and available areas' },
   projects: { ar: 'المشروعات والعقود والمراحل والمصروفات والاعتمادات', en: 'Projects, contracts, stages, expenses and approvals' },
   workflow: { ar: 'تتبع ترابط المبيعات والمخزون والمالية وسجل الأحداث', en: 'Track sales, inventory, finance links and event history' },
   automotive: { ar: 'أوامر صيانة السيارات والفنيين والحركة والمبيعات', en: 'Vehicle service orders, technicians, inventory and sales' },
@@ -161,6 +167,8 @@ const Sidebar: React.FC<SidebarProps> = ({ activeItem = 'dashboard', onNavigate,
     representative: 'representative',
     projects: 'projects',
     'agri-investment': 'agri_investment',
+    'agri-contracts': 'agri_investment',
+    'agri-locations': 'agri_investment',
     workflow: 'workflow',
     settings: 'settings',
     'access-control': 'access_control',
@@ -175,8 +183,9 @@ const Sidebar: React.FC<SidebarProps> = ({ activeItem = 'dashboard', onNavigate,
     if (['manufacturing', 'manufacturingSetup'].includes(pageId) && user?.business_type !== 'manufacturing') return false;
     if (pageId === 'projects' && user?.business_type !== 'contracting') return false;
     if (pageId === 'agri-investment' && user?.business_type !== 'agri_investment') return false;
+    if (['agri-contracts', 'agri-locations'].includes(pageId) && user?.business_type !== 'agri_investment') return false;
     if (user?.business_type === 'agri_investment') {
-      const agriAllowedPages = ['agri-investment', 'dashboard', 'crm', 'purchasing', 'finance', 'hr', 'reports', 'settings', 'my-access'];
+      const agriAllowedPages = ['agri-investment', 'agri-contracts', 'agri-locations', 'dashboard', 'crm', 'purchasing', 'finance', 'hr', 'reports', 'settings', 'my-access', 'inventory'];
       if (!agriAllowedPages.includes(pageId)) return false;
     }
     // Hide module entries while the tenant configuration is loading instead
@@ -257,7 +266,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeItem = 'dashboard', onNavigate,
 
   const navigationGroups = React.useMemo(() => {
     const groups = [
-      { key: 'operations', label: language === 'ar' ? 'التشغيل' : 'Operations', ids: ['pos', 'sales', 'purchasing', 'inventory', 'manufacturing', 'manufacturingSetup', 'automotive', 'agri-investment'] },
+      { key: 'operations', label: language === 'ar' ? 'التشغيل' : 'Operations', ids: ['pos', 'sales', 'purchasing', 'inventory', 'manufacturing', 'manufacturingSetup', 'automotive', 'agri-investment', 'agri-contracts', 'agri-locations'] },
       { key: 'relationships', label: language === 'ar' ? 'العملاء والفريق' : 'Relationships', ids: ['crm', 'representative', 'projects', 'tasks', 'workflow', 'whatsapp'] },
       { key: 'insights', label: language === 'ar' ? 'التقارير والعمليات المالية' : 'Finance & Reports', ids: ['finance', 'reports', 'unified-financial-reports', 'employee-financial-reports'] },
       { key: 'workspace', label: language === 'ar' ? 'مساحة العمل' : 'Workspace', ids: ['calendar', 'google-integrations', 'industries', 'aiAssistant'] },
