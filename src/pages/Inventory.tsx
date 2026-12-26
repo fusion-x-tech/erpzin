@@ -240,6 +240,7 @@ const Inventory: React.FC = () => {
   const { currentBranch, currentWarehouse } = useApp();
   const { permissions, user } = useAuth();
   const isManufacturingBusiness = user?.business_type === 'manufacturing';
+  const isAgriBusiness = user?.business_type === 'agri_investment';
   const hasAllBranchAccess = permissions.includes('all_branch') || permissions.includes('*');
   const [activeTab, setActiveTab] = useState('products');
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
@@ -264,12 +265,21 @@ const Inventory: React.FC = () => {
 
   const queryClient = useQueryClient();
 
+  React.useEffect(() => {
+    if (!isAgriBusiness) return;
+    setActiveTab('products');
+    setStockFilter('all');
+    setWarehouseFilter('all');
+    setSortBy('created_desc');
+  }, [isAgriBusiness]);
+
   // المستودع النشط
   const activeWarehouseId = useMemo<number | null>(() => {
+    if (isAgriBusiness) return null;
     if (warehouseFilter !== 'all') return Number(warehouseFilter);
     // if (currentWarehouse?.id) return Number(currentWarehouse.id);
     return null;
-  }, [warehouseFilter, currentWarehouse?.id]);
+  }, [isAgriBusiness, warehouseFilter, currentWarehouse?.id]);
 
   /* ========== جلب المنتجات ========== */
   const {
@@ -433,12 +443,14 @@ const Inventory: React.FC = () => {
         (product.barcode && product.barcode.toLocaleLowerCase().includes(query));
 
       let matchesStock = true;
-      if (stockFilter === 'in_stock') matchesStock = product.stock > 10;
-      else if (stockFilter === 'low_stock')
-        matchesStock = product.stock > 0 && product.stock <= 10;
-      else if (stockFilter === 'out_of_stock') matchesStock = product.stock === 0;
-      else if (stockFilter === 'minimum_stock')
-        matchesStock = product.stock <= (product.minStock ?? 5);
+      if (!isAgriBusiness) {
+        if (stockFilter === 'in_stock') matchesStock = product.stock > 10;
+        else if (stockFilter === 'low_stock')
+          matchesStock = product.stock > 0 && product.stock <= 10;
+        else if (stockFilter === 'out_of_stock') matchesStock = product.stock === 0;
+        else if (stockFilter === 'minimum_stock')
+          matchesStock = product.stock <= (product.minStock ?? 5);
+      }
 
       return matchesSearch && matchesStock;
     });
@@ -476,7 +488,7 @@ const Inventory: React.FC = () => {
     });
 
     return filtered;
-  }, [products, dbProducts, activeTab, searchQuery, stockFilter, sortBy, language]);
+  }, [products, dbProducts, activeTab, searchQuery, stockFilter, sortBy, language, isAgriBusiness]);
 
   /* ========== Pagination ========== */
   const totalPages = Math.ceil(filteredProducts.length / ITEMS_PER_PAGE);
@@ -672,9 +684,9 @@ const Inventory: React.FC = () => {
 
   const hasActiveFilters =
     statusFilter !== 'all' ||
-    stockFilter !== 'all' ||
+    (!isAgriBusiness && stockFilter !== 'all') ||
     categoryFilter !== 'all' ||
-    warehouseFilter !== 'all' ||
+    (!isAgriBusiness && warehouseFilter !== 'all') ||
     selectedCategory !== null ||
     searchQuery !== '' ||
     sortBy !== 'created_desc';
@@ -1019,9 +1031,13 @@ const Inventory: React.FC = () => {
       toast({
         title: language === 'ar' ? 'تم الحفظ بنجاح' : 'Saved successfully',
         description:
-          language === 'ar'
-            ? `تم حفظ المنتج "${formData.name}" — إجمالي المخزون: ${totalStock}`
-            : `Product "${formData.name}" saved — total stock: ${totalStock}`,
+          isAgriBusiness
+            ? language === 'ar'
+              ? `تم حفظ المحصول "${formData.name}"`
+              : `Crop "${formData.name}" saved`
+            : language === 'ar'
+              ? `تم حفظ المنتج "${formData.name}" — إجمالي المخزون: ${totalStock}`
+              : `Product "${formData.name}" saved — total stock: ${totalStock}`,
       });
     } catch (error: any) {
       let errorMessage = 'Unknown error';
@@ -1060,17 +1076,25 @@ const Inventory: React.FC = () => {
     <MainLayout activeItem="inventory">
       <div className="h-full flex flex-col gap-4">
         <ModuleHeader
-          eyebrow={language === 'ar' ? 'دورة المخزون' : 'Inventory cycle'}
-          title={language === 'ar' ? 'المخزون والمنتجات' : 'Inventory & products'}
+          eyebrow={isAgriBusiness
+            ? language === 'ar' ? 'إدارة المحاصيل' : 'Crop management'
+            : language === 'ar' ? 'دورة المخزون' : 'Inventory cycle'}
+          title={isAgriBusiness
+            ? language === 'ar' ? 'المحاصيل' : 'Crops'
+            : language === 'ar' ? 'المخزون والمنتجات' : 'Inventory & products'}
           description={
-            language === 'ar'
-              ? 'المنتجات والتصنيفات والتحويلات والجرد في مساحة تشغيل واحدة.'
-              : 'Products, categories, transfers and counts in one operating workspace.'
+            isAgriBusiness
+              ? language === 'ar'
+                ? 'كتالوج المحاصيل المستخدمة في عقود الاستثمار الزراعي.'
+                : 'Crop catalog used in agricultural investment contracts.'
+              : language === 'ar'
+                ? 'المنتجات والتصنيفات والتحويلات والجرد في مساحة تشغيل واحدة.'
+                : 'Products, categories, transfers and counts in one operating workspace.'
           }
           icon={<Package className="h-5 w-5" />}
           actions={
             <div className="flex flex-wrap items-center gap-2">
-              {activeTab === 'products' && (
+              {!isAgriBusiness && activeTab === 'products' && (
                 <Button type="button" variant="outline" className="rounded-lg" onClick={() => setShowQuickProductEdit(true)}>
                   <SlidersHorizontal size={16} className="me-2" />
                   {language === 'ar' ? 'تحديث سريع' : 'Quick update'}
@@ -1078,9 +1102,11 @@ const Inventory: React.FC = () => {
               )}
               <Button onClick={activeTab === 'materials' && isManufacturingBusiness ? handleAddMaterial : handleAddProduct} className="rounded-lg">
                 <Plus size={16} className="me-2" />
-                {language === 'ar'
-                  ? activeTab === 'materials' ? 'إضافة خامة' : 'إضافة منتج'
-                  : activeTab === 'materials' ? 'Add material' : 'Add product'}
+                {isAgriBusiness
+                  ? language === 'ar' ? 'إضافة محصول' : 'Add crop'
+                  : language === 'ar'
+                    ? activeTab === 'materials' ? 'إضافة خامة' : 'إضافة منتج'
+                    : activeTab === 'materials' ? 'Add material' : 'Add product'}
               </Button>
             </div>
           }
@@ -1091,22 +1117,24 @@ const Inventory: React.FC = () => {
             value={activeTab}
             onChange={setActiveTab}
             tabs={[
-              { value: 'products', label: language === 'ar' ? 'المنتجات' : 'Products', icon: <Package size={14} /> },
-              ...(isManufacturingBusiness ? [{ value: 'materials', label: language === 'ar' ? 'الخامات' : 'Materials', icon: <Palette size={14} /> }] : []),
-              { value: 'transfers', label: language === 'ar' ? 'التحويلات' : 'Transfers', icon: <ArrowRightLeft size={14} /> },
-              { value: 'count', label: language === 'ar' ? 'الجرد' : 'Stock count', icon: <ClipboardList size={14} /> },
-              { value: 'alerts', label: language === 'ar' ? 'التنبيهات' : 'Alerts', icon: <Bell size={14} /> },
-              { value: 'variants', label: language === 'ar' ? 'الوحدات والمتغيرات' : 'Variants', icon: <Palette size={14} /> },
-              { value: 'barcode', label: language === 'ar' ? 'الباركود' : 'Barcode', icon: <Tag size={14} /> },
-              { value: 'promotions', label: language === 'ar' ? 'العروض' : 'Promotions', icon: <Gift size={14} /> },
-              { value: 'automotive-services', label: language === 'ar' ? 'خدمات السيارات' : 'Auto services', icon: <CarFront size={14} /> },
-              { value: 'transferRequests', label: language === 'ar' ? 'طلبات النقل' : 'Transfer requests', icon: <ArrowRightLeft size={14} /> },
-              { value: 'warehouseReports', label: language === 'ar' ? 'تقارير المخازن' : 'Warehouse reports', icon: <FileSpreadsheet size={14} /> },
-              { value: 'productLedger', label: language === 'ar' ? 'كشف حركات المنتج' : 'Product ledger', icon: <Search size={14} /> },
+              { value: 'products', label: isAgriBusiness ? language === 'ar' ? 'المحاصيل' : 'Crops' : language === 'ar' ? 'المنتجات' : 'Products', icon: <Package size={14} /> },
+              ...(!isAgriBusiness && isManufacturingBusiness ? [{ value: 'materials', label: language === 'ar' ? 'الخامات' : 'Materials', icon: <Palette size={14} /> }] : []),
+              ...(!isAgriBusiness ? [
+                { value: 'transfers', label: language === 'ar' ? 'التحويلات' : 'Transfers', icon: <ArrowRightLeft size={14} /> },
+                { value: 'count', label: language === 'ar' ? 'الجرد' : 'Stock count', icon: <ClipboardList size={14} /> },
+                { value: 'alerts', label: language === 'ar' ? 'التنبيهات' : 'Alerts', icon: <Bell size={14} /> },
+                { value: 'variants', label: language === 'ar' ? 'الوحدات والمتغيرات' : 'Variants', icon: <Palette size={14} /> },
+                { value: 'barcode', label: language === 'ar' ? 'الباركود' : 'Barcode', icon: <Tag size={14} /> },
+                { value: 'promotions', label: language === 'ar' ? 'العروض' : 'Promotions', icon: <Gift size={14} /> },
+                { value: 'automotive-services', label: language === 'ar' ? 'خدمات السيارات' : 'Auto services', icon: <CarFront size={14} /> },
+                { value: 'transferRequests', label: language === 'ar' ? 'طلبات النقل' : 'Transfer requests', icon: <ArrowRightLeft size={14} /> },
+                { value: 'warehouseReports', label: language === 'ar' ? 'تقارير المخازن' : 'Warehouse reports', icon: <FileSpreadsheet size={14} /> },
+                { value: 'productLedger', label: language === 'ar' ? 'كشف حركات المنتج' : 'Product ledger', icon: <Search size={14} /> },
+              ] : []),
             ]}
           />
 
-          <TabsContent value="materials" className="flex-1 flex flex-col mt-2">
+          {!isAgriBusiness && isManufacturingBusiness && <TabsContent value="materials" className="flex-1 flex flex-col mt-2">
             <Card className="flex-1 overflow-hidden border-border">
               <CardContent className="h-full p-0">
                 {isLoading ? (
@@ -1116,6 +1144,7 @@ const Inventory: React.FC = () => {
                 ) : (
                   <ProductList
                     products={paginatedProducts}
+                    isAgriBusiness={isAgriBusiness}
                     onEdit={handleEditProduct}
                     onDelete={handleDeleteProduct}
                     onDuplicate={handleDuplicateProduct}
@@ -1138,7 +1167,7 @@ const Inventory: React.FC = () => {
                 )}
               </CardContent>
             </Card>
-          </TabsContent>
+          </TabsContent>}
 
           <TabsContent value="products" className="flex-1 flex flex-col mt-2">
             <Card className="mb-4">
@@ -1146,7 +1175,9 @@ const Inventory: React.FC = () => {
                 <div className="flex items-center gap-2 mb-3">
                   <Filter size={18} className="text-muted-foreground" />
                   <span className="font-medium text-foreground">
-                    {language === 'ar' ? 'تصفية المنتجات' : 'Filter Products'}
+                    {isAgriBusiness
+                      ? language === 'ar' ? 'البحث والتصفية' : 'Search and filters'
+                      : language === 'ar' ? 'تصفية المنتجات' : 'Filter Products'}
                   </span>
                   {hasActiveFilters && (
                     <Button
@@ -1170,9 +1201,11 @@ const Inventory: React.FC = () => {
                       />
                       <Input
                         placeholder={
-                          language === 'ar'
-                            ? 'بحث بالباركود أو الاسم أو SKU...'
-                            : 'Search by barcode, name, or SKU...'
+                          isAgriBusiness
+                            ? language === 'ar' ? 'بحث باسم المحصول...' : 'Search crops by name...'
+                            : language === 'ar'
+                              ? 'بحث بالباركود أو الاسم أو SKU...'
+                              : 'Search by barcode, name, or SKU...'
                         }
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
@@ -1215,7 +1248,7 @@ const Inventory: React.FC = () => {
                   </Select>
                 </div>
 
-                <div className="mt-3 flex flex-col gap-3 md:flex-row">
+                {!isAgriBusiness && <div className="mt-3 flex flex-col gap-3 md:flex-row">
                   <Select value={stockFilter} onValueChange={setStockFilter}>
                     <SelectTrigger className="h-9 w-full md:w-64">
                       <SelectValue
@@ -1266,10 +1299,10 @@ const Inventory: React.FC = () => {
                       ? 'تصدير كل المنتجات Excel'
                       : 'Export all products to Excel'}
                   </Button>
-                </div>
+                </div>}
 
                 {/* Warehouse Filter */}
-                <div className="mt-3">
+                {!isAgriBusiness && <div className="mt-3">
                   <Select value={warehouseFilter} onValueChange={setWarehouseFilter}>
                     <SelectTrigger className="h-9 w-full md:w-64">
                       <SelectValue
@@ -1306,7 +1339,7 @@ const Inventory: React.FC = () => {
                         }`}
                     </p>
                   )}
-                </div>
+                </div>}
               </CardContent>
             </Card>
 
@@ -1334,6 +1367,7 @@ const Inventory: React.FC = () => {
                   ) : (
                     <ProductList
                       products={paginatedProducts}
+                      isAgriBusiness={isAgriBusiness}
                       onEdit={handleEditProduct}
                       onDelete={handleDeleteProduct}
                       onDuplicate={handleDuplicateProduct}
@@ -1352,6 +1386,7 @@ const Inventory: React.FC = () => {
             </div>
           </TabsContent>
 
+          {!isAgriBusiness && <>
           <TabsContent value="transfers" className="flex-1 mt-2">
             <Card className="shadow-md border-border">
               <CardContent className="p-4">
@@ -1403,6 +1438,7 @@ const Inventory: React.FC = () => {
           <TabsContent value="productLedger" className="flex-1 mt-2">
             <ProductLedgerView />
           </TabsContent>
+          </>}
         </Tabs>
       </div>
 

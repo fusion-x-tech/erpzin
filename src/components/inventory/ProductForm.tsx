@@ -208,6 +208,7 @@ import { useAuth } from '@/contexts/AuthContext';
     const { language } = useLanguage();
     const { user } = useAuth();
     const isManufacturingBusiness = user?.business_type === 'manufacturing';
+    const isAgriBusiness = user?.business_type === 'agri_investment';
     const hasRealBranches = branches.length > 0;
     const multiBranchPricingKey = `multi-branch-pricing:${user?.tenant_id ?? 'current'}`;
     const [uploadedImageIds, setUploadedImageIds] = useState<number[]>([]);
@@ -418,7 +419,8 @@ import { useAuth } from '@/contexts/AuthContext';
         return;
       }
 
-      if (!formData.sku.trim()) {
+      const sku = formData.sku.trim() || (isAgriBusiness ? generateSKU() : '');
+      if (!sku) {
         toast({
           title: language === 'ar' ? 'خطأ' : 'Error',
           description: language === 'ar' ? 'SKU مطلوب' : 'SKU is required',
@@ -428,7 +430,7 @@ import { useAuth } from '@/contexts/AuthContext';
       }
 
       // ✅ تنبيه بس (مش منع) لو كل الكميات 0
-      if (formData.warehouseIds.length > 0 && totalStock === 0) {
+      if (!isAgriBusiness && formData.warehouseIds.length > 0 && totalStock === 0) {
         const confirmed = window.confirm(
           language === 'ar'
             ? 'كل المخازن المختارة بكمية 0. هل تريد الحفظ على أي حال؟'
@@ -439,6 +441,7 @@ import { useAuth } from '@/contexts/AuthContext';
 
       const productFormData: ProductFormData = {
         ...formData,
+        sku,
         branchPrices: multiBranchPricingEnabled ? formData.branchPrices : {},
         branchIds: hasRealBranches ? formData.branchIds : [],
         price: Number(formData.price) || 0,
@@ -499,15 +502,23 @@ import { useAuth } from '@/contexts/AuthContext';
         <div className="relative w-full max-w-6xl mx-4 bg-card rounded-2xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200">
           <div className="flex items-center justify-between p-5 border-b border-border bg-gradient-to-l from-primary/10 via-muted/30 to-background">
             <div>
-              <p className="text-xs font-medium text-primary">{language === 'ar' ? 'إدارة المخزون' : 'Inventory management'}</p>
+              <p className="text-xs font-medium text-primary">
+                {isAgriBusiness
+                  ? language === 'ar' ? 'كتالوج المحاصيل' : 'Crop catalog'
+                  : language === 'ar' ? 'إدارة المخزون' : 'Inventory management'}
+              </p>
               <h2 className="mt-1 text-xl font-bold text-foreground">
-              {editProduct
-                ? formData.product_type === 'material'
-                  ? language === 'ar' ? 'تعديل الخامة' : 'Edit Material'
-                  : language === 'ar' ? 'تعديل المنتج' : 'Edit Product'
-                : formData.product_type === 'material'
-                  ? language === 'ar' ? 'إضافة خامة جديدة' : 'Add New Material'
-                  : language === 'ar' ? 'إضافة منتج جديد' : 'Add New Product'}
+              {isAgriBusiness
+                ? editProduct
+                  ? language === 'ar' ? 'تعديل المحصول' : 'Edit Crop'
+                  : language === 'ar' ? 'إضافة محصول' : 'Add Crop'
+                : editProduct
+                  ? formData.product_type === 'material'
+                    ? language === 'ar' ? 'تعديل الخامة' : 'Edit Material'
+                    : language === 'ar' ? 'تعديل المنتج' : 'Edit Product'
+                  : formData.product_type === 'material'
+                    ? language === 'ar' ? 'إضافة خامة جديدة' : 'Add New Material'
+                    : language === 'ar' ? 'إضافة منتج جديد' : 'Add New Product'}
               </h2>
             </div>
             <button onClick={onClose} className="p-2 hover:bg-muted rounded-lg transition-colors">
@@ -518,7 +529,11 @@ import { useAuth } from '@/contexts/AuthContext';
           <form onSubmit={handleSubmit} className="p-6 space-y-6 max-h-[calc(100vh-190px)] overflow-y-auto">
             {/* Product Image */}
             <div className="space-y-3">
-              <Label>{language === 'ar' ? 'صورة المنتج' : 'Product Image'}</Label>
+              <Label>
+                {isAgriBusiness
+                  ? language === 'ar' ? 'صورة المحصول' : 'Crop image'
+                  : language === 'ar' ? 'صورة المنتج' : 'Product Image'}
+              </Label>
 
               {(formData.imageUrl || formData.imageId) && (
                 <div className="mb-4">
@@ -578,8 +593,8 @@ import { useAuth } from '@/contexts/AuthContext';
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div>
                 <Label>{language === 'ar'
-                  ? formData.product_type === 'material' ? 'اسم الخامة' : 'اسم المنتج'
-                  : formData.product_type === 'material' ? 'Material name' : 'Product Name'}</Label>
+                  ? isAgriBusiness ? 'اسم المحصول' : formData.product_type === 'material' ? 'اسم الخامة' : 'اسم المنتج'
+                  : isAgriBusiness ? 'Crop name' : formData.product_type === 'material' ? 'Material name' : 'Product Name'}</Label>
                 <Input
                   value={formData.name}
                   onChange={(e) => handleChange('name', e.target.value)}
@@ -597,7 +612,7 @@ import { useAuth } from '@/contexts/AuthContext';
                   />
                 </div>
               )}
-              <div>
+              {!isAgriBusiness && <div>
                 <Label>{language === 'ar' ? 'الباركود' : 'Barcode'}</Label>
                 <div className="flex gap-2">
                   <Input
@@ -614,7 +629,7 @@ import { useAuth } from '@/contexts/AuthContext';
                     <Barcode size={16} />
                   </Button>
                 </div>
-              </div>
+              </div>}
             </div>
 
             {/* Category / Unit / SKU */}
@@ -638,7 +653,7 @@ import { useAuth } from '@/contexts/AuthContext';
                   </SelectContent>
                 </Select>
               </div>
-              <div>
+              {!isAgriBusiness && <div>
                 <Label>{language === 'ar' ? 'الوحدة الرئيسية' : 'Main Unit'}</Label>
                 <Select
                   value={formData.main_unit_id}
@@ -655,8 +670,8 @@ import { useAuth } from '@/contexts/AuthContext';
                     ))}
                   </SelectContent>
                 </Select>
-              </div>
-              <div>
+              </div>}
+              {!isAgriBusiness && <div>
                 <Label>SKU</Label>
                 <div className="flex gap-2">
                   <Input
@@ -674,10 +689,10 @@ import { useAuth } from '@/contexts/AuthContext';
                     <RefreshCw size={16} />
                   </Button>
                 </div>
-              </div>
+              </div>}
             </div>
 
-            <div className="space-y-5 rounded-xl border border-border bg-card p-5 shadow-sm">
+            {!isAgriBusiness && <div className="space-y-5 rounded-xl border border-border bg-card p-5 shadow-sm">
               <div className="flex items-start gap-3">
                 <div className="rounded-lg bg-primary/10 p-2 text-primary"><Ruler size={18} /></div>
                 <div>
@@ -862,10 +877,10 @@ import { useAuth } from '@/contexts/AuthContext';
                   </Select>
                 </div>
               </div>}
-            </div>
+            </div>}
 
             {/* Pricing */}
-            {formData.product_type !== 'material' && <div className="space-y-5 rounded-xl border border-border bg-card p-5 shadow-sm">
+            {!isAgriBusiness && formData.product_type !== 'material' && <div className="space-y-5 rounded-xl border border-border bg-card p-5 shadow-sm">
               <div className="flex items-start gap-3">
                 <div className="rounded-lg bg-emerald-500/10 p-2 text-emerald-600"><Tag size={18} /></div>
                 <div>
@@ -1006,7 +1021,7 @@ import { useAuth } from '@/contexts/AuthContext';
               </div>}
 
             {/* Warehouses */}
-            <div className="space-y-3 rounded-lg border border-border p-4">
+            {!isAgriBusiness && <div className="space-y-3 rounded-lg border border-border p-4">
               <div>
                 <p className="font-medium text-foreground">
                   {language === 'ar' ? 'المخازن والكميات' : 'Warehouses & quantities'}
@@ -1177,10 +1192,10 @@ import { useAuth } from '@/contexts/AuthContext';
                   <span className="font-semibold text-foreground">{totalStock}</span>
                 </div>
               )}
-            </div>
+            </div>}
 
             {/* Variants */}
-            {formData.product_type !== 'material' && <div className="flex items-center justify-between p-4 bg-muted/30 rounded-lg">
+            {!isAgriBusiness && formData.product_type !== 'material' && <div className="flex items-center justify-between p-4 bg-muted/30 rounded-lg">
               <div>
                 <p className="font-medium text-foreground">
                   {language === 'ar' ? 'هل للمنتج متغيرات؟' : 'Does this product have variants?'}
@@ -1195,7 +1210,7 @@ import { useAuth } from '@/contexts/AuthContext';
               />
             </div>}
 
-            {formData.product_type !== 'material' && formData.hasVariants && (
+            {!isAgriBusiness && formData.product_type !== 'material' && formData.hasVariants && (
               <VariantMatrix
                 variants={formData.variants}
                 baseSku={formData.sku}
@@ -1213,12 +1228,18 @@ import { useAuth } from '@/contexts/AuthContext';
             <div className="flex items-center justify-between p-4 bg-muted/30 rounded-lg">
               <div>
                 <p className="font-medium text-foreground">
-                  {language === 'ar' ? 'حالة المنتج' : 'Product Status'}
+                  {isAgriBusiness
+                    ? language === 'ar' ? 'حالة المحصول' : 'Crop status'
+                    : language === 'ar' ? 'حالة المنتج' : 'Product Status'}
                 </p>
                 <p className="text-sm text-muted-foreground">
                   {formData.status === 'active'
-                    ? language === 'ar' ? 'المنتج متاح للبيع' : 'Product is available for sale'
-                    : language === 'ar' ? 'المنتج غير متاح' : 'Product is not available'}
+                    ? isAgriBusiness
+                      ? language === 'ar' ? 'المحصول متاح في العقود' : 'Crop is available in contracts'
+                      : language === 'ar' ? 'المنتج متاح للبيع' : 'Product is available for sale'
+                    : isAgriBusiness
+                      ? language === 'ar' ? 'المحصول غير متاح في العقود' : 'Crop is unavailable in contracts'
+                      : language === 'ar' ? 'المنتج غير متاح' : 'Product is not available'}
                 </p>
               </div>
               <Switch
@@ -1242,9 +1263,13 @@ import { useAuth } from '@/contexts/AuthContext';
               {language === 'ar' ? 'إلغاء' : 'Cancel'}
             </Button>
             <Button type="submit" onClick={handleSubmit} className="bg-primary hover:bg-primary/90">
-              {editProduct
-                ? language === 'ar' ? 'حفظ التغييرات' : 'Save Changes'
-                : language === 'ar' ? 'إضافة المنتج' : 'Add Product'}
+              {isAgriBusiness
+                ? editProduct
+                  ? language === 'ar' ? 'حفظ التغييرات' : 'Save Changes'
+                  : language === 'ar' ? 'إضافة المحصول' : 'Add Crop'
+                : editProduct
+                  ? language === 'ar' ? 'حفظ التغييرات' : 'Save Changes'
+                  : language === 'ar' ? 'إضافة المنتج' : 'Add Product'}
             </Button>
           </div>
         </div>

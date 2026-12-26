@@ -56,6 +56,7 @@ export interface Product {
 
 interface ProductListProps {
   products: Product[];
+  isAgriBusiness?: boolean;
   onEdit: (product: Product) => void;
   onDelete: (productId: string) => void;
   onDuplicate: (product: Product) => void;
@@ -200,6 +201,7 @@ const getVariantsCount = (product: Product): number => {
 
 const ProductList: React.FC<ProductListProps> = ({
   products,
+  isAgriBusiness = false,
   onEdit,
   onDelete,
   onDuplicate,
@@ -251,8 +253,8 @@ const ProductList: React.FC<ProductListProps> = ({
     <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-muted/30">
       <p className="text-sm text-muted-foreground">
         {language === 'ar'
-          ? `عرض ${startItem} - ${endItem} من ${totalProducts} منتج`
-          : `Showing ${startItem} - ${endItem} of ${totalProducts} products`
+          ? `عرض ${startItem} - ${endItem} من ${totalProducts} ${isAgriBusiness ? 'محصول' : 'منتج'}`
+          : `Showing ${startItem} - ${endItem} of ${totalProducts} ${isAgriBusiness ? 'crops' : 'products'}`
         }
       </p>
       <div className="flex items-center gap-2">
@@ -310,10 +312,14 @@ const ProductList: React.FC<ProductListProps> = ({
       <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
         <Package size={64} className="mb-4 opacity-30" />
         <p className="text-lg font-medium">
-          {language === 'ar' ? 'لا توجد منتجات' : 'No products found'}
+          {isAgriBusiness
+            ? language === 'ar' ? 'لا توجد محاصيل' : 'No crops found'
+            : language === 'ar' ? 'لا توجد منتجات' : 'No products found'}
         </p>
         <p className="text-sm">
-          {language === 'ar' ? 'قم بإضافة منتج جديد للبدء' : 'Add a new product to get started'}
+          {isAgriBusiness
+            ? language === 'ar' ? 'أضف محصولًا للبدء' : 'Add a crop to get started'
+            : language === 'ar' ? 'قم بإضافة منتج جديد للبدء' : 'Add a new product to get started'}
         </p>
       </div>
     );
@@ -330,23 +336,25 @@ const ProductList: React.FC<ProductListProps> = ({
           <thead>
             <tr className="border-b border-border bg-muted/50">
               <th className="text-start p-4 font-medium text-muted-foreground">
-                {language === 'ar' ? 'المنتج' : 'Product'}
+                {isAgriBusiness
+                  ? language === 'ar' ? 'المحصول' : 'Crop'
+                  : language === 'ar' ? 'المنتج' : 'Product'}
               </th>
-              <th className="text-start p-4 font-medium text-muted-foreground">
+              {!isAgriBusiness && <th className="text-start p-4 font-medium text-muted-foreground">
                 {language === 'ar' ? 'SKU / الباركود' : 'SKU / Barcode'}
-              </th>
+              </th>}
               <th className="text-start p-4 font-medium text-muted-foreground">
                 {language === 'ar' ? 'التصنيف' : 'Category'}
               </th>
-              <th className="text-start p-4 font-medium text-muted-foreground">
+              {!isAgriBusiness && <th className="text-start p-4 font-medium text-muted-foreground">
                 {language === 'ar' ? 'السعر' : 'Price'}
-              </th>
-              <th className="text-start p-4 font-medium text-muted-foreground">
+              </th>}
+              {!isAgriBusiness && <th className="text-start p-4 font-medium text-muted-foreground">
                 {language === 'ar' ? 'المخزون' : 'Stock'}
-              </th>
-              <th className="text-start p-4 font-medium text-muted-foreground">
+              </th>}
+              {!isAgriBusiness && <th className="text-start p-4 font-medium text-muted-foreground">
                 {language === 'ar' ? 'المتغيرات' : 'Variants'}
-              </th>
+              </th>}
               <th className="text-start p-4 font-medium text-muted-foreground">
                 {language === 'ar' ? 'الحالة' : 'Status'}
               </th>
@@ -357,7 +365,9 @@ const ProductList: React.FC<ProductListProps> = ({
           </thead>
           <tbody>
             {products.map((product, idx) => {
-              const statusConfig = getStatusBadge(product.status);
+              const statusConfig = getStatusBadge(
+                isAgriBusiness ? (product.active ? 'active' : 'inactive') : product.status
+              );
               const stock = Number(product.stock);
               const minStock = Number(product.minStock) || 5;
               const variantsCount = getVariantsCount(product); // ✅ استخدام الدالة
@@ -416,7 +426,7 @@ const ProductList: React.FC<ProductListProps> = ({
                       </div>
                     </div>
                   </td>
-                  <td className="p-4">
+                  {!isAgriBusiness && <td className="p-4">
                     <div className="space-y-1">
                       <code className="px-2 py-1 bg-muted rounded text-sm font-mono block truncate max-w-[150px]" title={product.sku}>
                         {product.sku}
@@ -427,7 +437,7 @@ const ProductList: React.FC<ProductListProps> = ({
                         </p>
                       )}
                     </div>
-                  </td>
+                  </td>}
                   <td className="p-4 text-muted-foreground">
                     <div className="truncate max-w-[120px]" title={language === 'ar' ? product.categoryAr : product.category}>
                       {language === 'ar' ? product.categoryAr : product.category}
@@ -443,7 +453,7 @@ const ProductList: React.FC<ProductListProps> = ({
                       </div>
                     )}
                   </td>
-                  <td className="p-4">
+                  {!isAgriBusiness && <td className="p-4">
                     <div>
                       <p className="font-semibold text-foreground">
                         {formatCurrency(product.price)}
@@ -452,8 +462,8 @@ const ProductList: React.FC<ProductListProps> = ({
                         {language === 'ar' ? 'التكلفة:' : 'Cost:'} {formatCurrency(product.cost)}
                       </p>
                     </div>
-                  </td>
-                  <td className="p-4">
+                  </td>}
+                  {!isAgriBusiness && <td className="p-4">
                     <div className="space-y-1">
                       <span className={cn(
                         'font-semibold inline-block',
@@ -469,8 +479,8 @@ const ProductList: React.FC<ProductListProps> = ({
                         </p>
                       )}
                     </div>
-                  </td>
-                  <td className="p-4">
+                  </td>}
+                  {!isAgriBusiness && <td className="p-4">
                     <button
                       onClick={() => product.hasVariants && onViewVariants?.(product)}
                       disabled={!product.hasVariants}
@@ -499,7 +509,7 @@ const ProductList: React.FC<ProductListProps> = ({
                         )}
                       </Badge>
                     </button>
-                  </td>
+                  </td>}
                   <td className="p-4">
                     <Badge
                       variant="outline"
@@ -510,13 +520,13 @@ const ProductList: React.FC<ProductListProps> = ({
                     >
                       {statusConfig.label}
                     </Badge>
-                    <div className="mt-1 text-[10px] text-gray-500">
+                    {!isAgriBusiness && <div className="mt-1 text-[10px] text-gray-500">
                       Stock: {stock} | Min: {minStock}
-                    </div>
+                    </div>}
                   </td>
                   <td className="p-4">
                     <div className="flex items-center justify-end gap-1">
-                      <Button
+                      {!isAgriBusiness && <Button
                         variant="ghost"
                         size="sm"
                         onClick={() => onView(product)}
@@ -524,7 +534,7 @@ const ProductList: React.FC<ProductListProps> = ({
                         title={language === 'ar' ? 'عرض التفاصيل' : 'View Details'}
                       >
                         <Eye size={16} />
-                      </Button>
+                      </Button>}
                       <Button
                         variant="ghost"
                         size="sm"
@@ -534,7 +544,7 @@ const ProductList: React.FC<ProductListProps> = ({
                       >
                         <Edit2 size={16} />
                       </Button>
-                      {onPrintBarcode && (
+                      {!isAgriBusiness && onPrintBarcode && (
                         <Button
                           variant="ghost"
                           size="sm"
