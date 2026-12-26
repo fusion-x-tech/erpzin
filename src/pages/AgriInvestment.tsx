@@ -34,6 +34,7 @@ const num = (v: any) => Number(v) || 0;
 interface CropRow { product_id: string; feddan: string; total_price: string }
 interface PlotRow { agri_location_id: string; plot_number: string; feddan: string; crops: CropRow[] }
 interface ServiceRow { agri_service_id: string; price: string }
+type QuickPersonType = "customer" | "representative";
 
 type AgriPageMode = "overview" | "contracts" | "locations";
 
@@ -52,6 +53,8 @@ const AgriInvestment: React.FC<AgriInvestmentProps> = ({ mode = "overview" }) =>
   const [viewContract, setViewContract] = useState<AgriContract | null>(null);
   const [payAmounts, setPayAmounts] = useState<Record<number, string>>({});
   const [payPromised, setPayPromised] = useState<Record<number, string>>({});
+  const [quickPersonType, setQuickPersonType] = useState<QuickPersonType | null>(null);
+  const [quickPerson, setQuickPerson] = useState({ name: "", phone: "", email: "", password: "" });
   const printRef = useRef<HTMLDivElement>(null);
 
   // ---- form state ----
@@ -113,6 +116,58 @@ const AgriInvestment: React.FC<AgriInvestmentProps> = ({ mode = "overview" }) =>
   const productsQ = useQuery({
     queryKey: ["agri-products"],
     queryFn: async () => (await api.post("/product/index", { page: 1, per_page: 500 })).data?.data ?? [],
+  });
+
+  const quickPersonMutation = useMutation({
+    mutationFn: async () => {
+      if (quickPersonType === "customer") {
+        const response = await api.post("/customer", {
+          name: quickPerson.name.trim(),
+          phone: quickPerson.phone.trim() || null,
+          email: quickPerson.email.trim() || null,
+          branch_id: branchId ? Number(branchId) : null,
+        });
+        return { type: "customer" as const, person: response.data?.data ?? response.data };
+      }
+      if (quickPersonType === "representative") {
+        const response = await api.post("/sales-representative", {
+          name: quickPerson.name.trim(),
+          phone: quickPerson.phone.trim() || null,
+          email: quickPerson.email.trim(),
+          password: quickPerson.password,
+          password_confirmation: quickPerson.password,
+          commission_rate: 0,
+          active: true,
+          branch_id: branchId ? Number(branchId) : null,
+        });
+        return { type: "representative" as const, person: response.data?.data ?? response.data };
+      }
+      throw new Error(ar ? "اختر نوع الشخص أولاً" : "Choose a person type first");
+    },
+    onSuccess: async ({ type, person }) => {
+      const id = person?.id;
+      if (!id) {
+        toast.error(ar ? "تم الحفظ لكن تعذر تحديد الشخص الجديد" : "Saved, but could not identify the new person");
+        return;
+      }
+
+      const queryKey = type === "customer" ? ["agri-customers"] : ["agri-reps"];
+      await queryClient.invalidateQueries({ queryKey });
+      if (type === "customer") {
+        await customersQ.refetch();
+        setCustomerId(String(id));
+      } else {
+        await repsQ.refetch();
+        setRepId(String(id));
+      }
+
+      toast.success(type === "customer"
+        ? (ar ? "تمت إضافة العميل واختياره" : "Customer added and selected")
+        : (ar ? "تمت إضافة المندوب واختياره" : "Representative added and selected"));
+      setQuickPersonType(null);
+      setQuickPerson({ name: "", phone: "", email: "", password: "" });
+    },
+    onError: (error) => toast.error(apiErrorMessage(error, ar ? "تعذر إضافة الشخص" : "Could not add person")),
   });
 
   const contracts: AgriContract[] = contractsQ.data?.data ?? [];
@@ -607,7 +662,7 @@ const AgriInvestment: React.FC<AgriInvestmentProps> = ({ mode = "overview" }) =>
                       ))}
                     </SelectContent>
                   </Select>
-                  <Button type="button" size="icon" variant="outline" title={ar ? "إضافة عميل جديد" : "Add customer"} onClick={() => navigate("/crm")}>
+                  <Button type="button" size="icon" variant="outline" title={ar ? "إضافة عميل جديد" : "Add customer"} onClick={() => { setQuickPerson({ name: "", phone: "", email: "", password: "" }); setQuickPersonType("customer"); }}>
                     <Plus className="h-4 w-4" />
                   </Button>
                 </div>
@@ -623,7 +678,7 @@ const AgriInvestment: React.FC<AgriInvestmentProps> = ({ mode = "overview" }) =>
                       ))}
                     </SelectContent>
                   </Select>
-                  <Button type="button" size="icon" variant="outline" title={ar ? "إضافة مندوب" : "Add sales rep"} onClick={() => navigate("/hr")}><Plus className="h-4 w-4" /></Button>
+                  <Button type="button" size="icon" variant="outline" title={ar ? "إضافة مندوب" : "Add sales rep"} onClick={() => { setQuickPerson({ name: "", phone: "", email: "", password: "" }); setQuickPersonType("representative"); }}><Plus className="h-4 w-4" /></Button>
                 </div>
               </div>
               <div>
@@ -842,6 +897,98 @@ const AgriInvestment: React.FC<AgriInvestmentProps> = ({ mode = "overview" }) =>
               <Button variant="outline" onClick={() => setShowForm(false)}>{ar ? "إلغاء" : "Cancel"}</Button>
               <Button onClick={handleSubmit} disabled={createMutation.isPending}>
                 {createMutation.isPending ? (ar ? "جاري الحفظ..." : "Saving...") : (ar ? "إنشاء العقد" : "Create Contract")}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={quickPersonType !== null}
+        onOpenChange={(open) => {
+          if (!open && !quickPersonMutation.isPending) {
+            setQuickPersonType(null);
+            setQuickPerson({ name: "", phone: "", email: "", password: "" });
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {quickPersonType === "customer"
+                ? (ar ? "إضافة عميل / مستثمر" : "Add customer / investor")
+                : (ar ? "إضافة مندوب مبيعات" : "Add sales representative")}
+            </DialogTitle>
+            <DialogDescription>
+              {ar ? "بعد الحفظ سيتم اختياره تلقائياً في نموذج العقد." : "After saving, the new person will be selected in the contract form."}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label>{ar ? "الاسم *" : "Name *"}</Label>
+              <Input
+                autoFocus
+                value={quickPerson.name}
+                onChange={(event) => setQuickPerson((current) => ({ ...current, name: event.target.value }))}
+                placeholder={ar ? "اكتب الاسم" : "Enter name"}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>{ar ? "رقم الهاتف" : "Phone"}</Label>
+              <Input
+                dir="ltr"
+                value={quickPerson.phone}
+                onChange={(event) => setQuickPerson((current) => ({ ...current, phone: event.target.value }))}
+                placeholder={ar ? "رقم الهاتف (اختياري)" : "Phone number (optional)"}
+              />
+            </div>
+            {quickPersonType === "representative" && (
+              <>
+                <div className="space-y-2">
+                  <Label>{ar ? "البريد الإلكتروني *" : "Email *"}</Label>
+                  <Input
+                    dir="ltr"
+                    type="email"
+                    value={quickPerson.email}
+                    onChange={(event) => setQuickPerson((current) => ({ ...current, email: event.target.value }))}
+                    placeholder="name@example.com"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label>{ar ? "كلمة المرور *" : "Password *"}</Label>
+                  <Input
+                    dir="ltr"
+                    type="password"
+                    autoComplete="new-password"
+                    value={quickPerson.password}
+                    onChange={(event) => setQuickPerson((current) => ({ ...current, password: event.target.value }))}
+                    placeholder={ar ? "٨ أحرف على الأقل" : "At least 8 characters"}
+                  />
+                </div>
+              </>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={quickPersonMutation.isPending}
+                onClick={() => setQuickPersonType(null)}
+              >
+                {ar ? "إلغاء" : "Cancel"}
+              </Button>
+              <Button
+                type="button"
+                disabled={
+                  quickPersonMutation.isPending ||
+                  !quickPerson.name.trim() ||
+                  (quickPersonType === "representative" &&
+                    (!quickPerson.email.trim() || quickPerson.password.length < 8))
+                }
+                onClick={() => quickPersonMutation.mutate()}
+              >
+                {quickPersonMutation.isPending
+                  ? (ar ? "جاري الحفظ..." : "Saving...")
+                  : (ar ? "حفظ واختيار" : "Save and select")}
               </Button>
             </div>
           </div>
