@@ -1,6 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useAuth } from '@/contexts/AuthContext';
+import { useReactToPrint } from 'react-to-print';
 import MainLayout from '@/components/layout/MainLayout';
 import { ModuleHeader, ModuleTabs } from '@/components/layout/ModuleHeader';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -8,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -34,7 +35,9 @@ import {
   Edit,
   Trash2,
   FileText,
-  Wallet
+  Wallet,
+  Eye,
+  Printer
 } from 'lucide-react';
 import api from '@/lib/api';
 import CrmPipeline from '@/components/CRM/CrmPipeline';
@@ -100,6 +103,9 @@ const [showEditCustomer, setShowEditCustomer] = useState<Customer | null>(null);
 const [showDeleteDialog, setShowDeleteDialog] = useState<Customer | null>(null);
 const [isDeleting, setIsDeleting] = useState(false);
 const [statementCustomerId, setStatementCustomerId] = useState<string | null>(null);
+const [selectedAgriContract, setSelectedAgriContract] = useState<AgriContract | null>(null);
+const agriContractPrintRef = useRef<HTMLDivElement>(null);
+const printAgriContract = useReactToPrint({ contentRef: agriContractPrintRef });
 const [collectionTransaction, setCollectionTransaction] = useState<CustomerStatementTransaction | null>(null);
 const [collectionAmount, setCollectionAmount] = useState('');
 const [collectionTreasuryId, setCollectionTreasuryId] = useState('');
@@ -537,7 +543,7 @@ const updateCustomerMutation = useMutation({
       email: data.email || null,
       address: data.address || null
     };
-    if (data.portal_email && data.portal_password) {
+    if (!isAgri && data.portal_email && data.portal_password) {
       await api.post('/automotive/customer-accounts', { customer_id: Number(id), email: data.portal_email, password: data.portal_password });
     }
 
@@ -571,7 +577,9 @@ const handleEditCustomer = (customer: Customer) => {
     name_ar: customer.name_ar || '',
     phone: customer.phone || '',
     email: customer.email || '',
-    address: customer.address || ''
+    address: customer.address || '',
+    portal_email: '',
+    portal_password: ''
   });
   setShowEditCustomer(customer);
 };
@@ -784,7 +792,7 @@ const handleToggleStatus = (customer: Customer) => {
   const activeCustomers = customers.filter((c: Customer) => Number(c.total_purchases || 0) > 0).length;
 
   const agriContractValue = agriContracts.reduce((sum, contract) => sum + Number(contract.grand_total || 0), 0);
-  const agriCollected = agriContracts.reduce((sum, contract) => sum + Number(contract.paid_amount || 0), 0);
+  const agriCollected = agriContracts.reduce((sum, contract) => sum + Number(contract.net_paid_amount ?? contract.paid_amount ?? 0), 0);
   const agriRemaining = agriContracts.reduce((sum, contract) => sum + Number(contract.remaining_amount || 0), 0);
   const agriActiveContracts = agriContracts.filter((contract) => contract.status === 'active').length;
 
@@ -927,7 +935,7 @@ const handleToggleStatus = (customer: Customer) => {
         ? agriContracts.filter((contract) => String(contract.customer_id) === String(customer.id))
         : [];
       const customerContractValue = customerContracts.reduce((sum, contract) => sum + Number(contract.grand_total || 0), 0);
-      const customerCollected = customerContracts.reduce((sum, contract) => sum + Number(contract.paid_amount || 0), 0);
+      const customerCollected = customerContracts.reduce((sum, contract) => sum + Number(contract.net_paid_amount ?? contract.paid_amount ?? 0), 0);
       const customerRemaining = customerContracts.reduce((sum, contract) => sum + Number(contract.remaining_amount || 0), 0);
       return (
         <TableRow key={customer.id}>
@@ -965,7 +973,7 @@ const handleToggleStatus = (customer: Customer) => {
           {isAgri && <TableCell className="font-semibold">{customerContractValue.toLocaleString()} YER</TableCell>}
           {isAgri && <TableCell><span className="text-green-600">{customerCollected.toLocaleString()}</span><span className="text-muted-foreground"> / </span><span className="text-amber-600">{customerRemaining.toLocaleString()}</span></TableCell>}
           <TableCell className="text-end">
-            <div className="flex items-center justify-end gap-2">
+            <div className="flex flex-wrap items-center justify-end gap-2">
               {/* Switch Active/Inactive */}
               {!isAgri && <div className="flex items-center gap-2">
                 <Switch
@@ -989,6 +997,16 @@ const handleToggleStatus = (customer: Customer) => {
                 <Edit size={14} />
                 {language === 'ar' ? 'تعديل' : 'Edit'}
               </Button>
+
+              {isAgri && customerContracts.length > 0 && <Button
+                variant="outline"
+                size="sm"
+                onClick={() => customerContracts.length === 1 ? setSelectedAgriContract(customerContracts[0]) : setStatementCustomerId(customer.id)}
+                className="gap-1"
+              >
+                <Eye size={14} />
+                {language === 'ar' ? customerContracts.length === 1 ? 'عرض العقد' : 'عرض العقود' : customerContracts.length === 1 ? 'View contract' : 'View contracts'}
+              </Button>}
 
               <Button variant="outline" size="sm" onClick={() => setStatementCustomerId(customer.id)} className="gap-1">
                 <FileText size={14} />
@@ -1374,6 +1392,154 @@ const handleToggleStatus = (customer: Customer) => {
           </DialogContent>
         </Dialog>
 
+{/* ========== Agricultural contract details ========== */}
+<Dialog open={!!selectedAgriContract} onOpenChange={(open) => !open && setSelectedAgriContract(null)}>
+  <DialogContent className="w-[calc(100vw-2rem)] max-w-5xl max-h-[90vh] overflow-y-auto" dir={direction}>
+    <DialogHeader>
+      <DialogTitle className="flex flex-wrap items-center gap-2">
+        {language === 'ar' ? 'تفاصيل العقد' : 'Contract details'}
+        <span dir="ltr" className="text-muted-foreground">{selectedAgriContract?.contract_number}</span>
+      </DialogTitle>
+      <DialogDescription>{selectedAgriContract?.customer?.name || '—'}</DialogDescription>
+    </DialogHeader>
+    {selectedAgriContract && (() => {
+      const contract = selectedAgriContract;
+      const amount = (value: number) => Number(value || 0).toLocaleString();
+      const frequency = FREQUENCY_LABELS[contract.payment_frequency];
+      return <div className="space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Badge variant={contract.status === 'active' ? 'default' : 'secondary'}>{contract.status === 'active' ? language === 'ar' ? 'نشط' : 'Active' : language === 'ar' ? 'ملغي' : 'Cancelled'}</Badge>
+          <Button variant="outline" className="gap-2" onClick={() => printAgriContract()}>
+            <Printer size={16} />{language === 'ar' ? 'طباعة العقد' : 'Print contract'}
+          </Button>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {[
+            [language === 'ar' ? 'المستثمر' : 'Investor', contract.customer?.name || '—'],
+            [language === 'ar' ? 'المندوب' : 'Representative', contract.sales_representative?.name || '—'],
+            [language === 'ar' ? 'الميزانية' : 'Budget', `${amount(contract.budget)} YER`],
+            [language === 'ar' ? 'طريقة السداد' : 'Payment frequency', frequency ? language === 'ar' ? frequency.ar : frequency.en : contract.payment_frequency],
+            [language === 'ar' ? 'قيمة المحاصيل' : 'Crop value', `${amount(contract.crops_total)} YER`],
+            [language === 'ar' ? 'الخدمات الثانوية' : 'Additional services', `${amount(contract.services_total)} YER`],
+            [language === 'ar' ? 'إجمالي العقد' : 'Contract total', `${amount(contract.grand_total)} YER`],
+            [language === 'ar' ? 'الدفعة الأولى' : 'Initial payment', `${amount(contract.initial_payment_amount)} YER`],
+            [language === 'ar' ? 'المبالغ المستردة' : 'Refunded', `${amount(contract.refunded_amount)} YER`],
+            [language === 'ar' ? 'الخزنة' : 'Treasury', contract.treasury_name || '—'],
+            [language === 'ar' ? 'المدفوع / المتبقي' : 'Collected / Remaining', `${amount(contract.net_paid_amount ?? contract.paid_amount)} / ${amount(contract.remaining_amount)} YER`],
+          ].map(([label, value]) => <div key={label} className="rounded-xl border bg-muted/20 p-3">
+            <p className="text-xs text-muted-foreground">{label}</p>
+            <p className="mt-1 font-semibold">{value}</p>
+          </div>)}
+        </div>
+
+        <section className="space-y-3">
+          <h3 className="font-semibold">{language === 'ar' ? 'الأرض والمحاصيل' : 'Land & crops'}</h3>
+          {contract.plots.map((plot) => <div key={plot.id} className="overflow-hidden rounded-xl border">
+            <div className="bg-muted/50 p-3 text-sm font-medium">
+              {plot.location_name || '—'} · {language === 'ar' ? 'قطعة' : 'Plot'} {plot.plot_number} · {amount(plot.feddan)} {language === 'ar' ? 'فدان' : 'feddans'}
+            </div>
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader><TableRow>
+                  <TableHead>{language === 'ar' ? 'المحصول' : 'Crop'}</TableHead>
+                  <TableHead>{language === 'ar' ? 'المساحة' : 'Area'}</TableHead>
+                  <TableHead>{language === 'ar' ? 'القيمة' : 'Value'}</TableHead>
+                </TableRow></TableHeader>
+                <TableBody>{plot.crops.map((crop) => <TableRow key={crop.id}>
+                  <TableCell>{crop.product_name || '—'}</TableCell>
+                  <TableCell>{amount(crop.feddan)} {language === 'ar' ? 'فدان' : 'feddans'}</TableCell>
+                  <TableCell>{amount(crop.total_price)} YER</TableCell>
+                </TableRow>)}</TableBody>
+              </Table>
+            </div>
+          </div>)}
+          {!contract.plots.length && <p className="text-sm text-muted-foreground">{language === 'ar' ? 'لا توجد قطع أرض مرتبطة بهذا العقد.' : 'No land plots are linked to this contract.'}</p>}
+        </section>
+
+        {contract.services.length > 0 && <section className="space-y-3">
+          <h3 className="font-semibold">{language === 'ar' ? 'الخدمات الثانوية' : 'Additional services'}</h3>
+          <div className="overflow-x-auto rounded-xl border">
+            <Table><TableHeader><TableRow>
+              <TableHead>{language === 'ar' ? 'الخدمة' : 'Service'}</TableHead>
+              <TableHead>{language === 'ar' ? 'السعر' : 'Price'}</TableHead>
+            </TableRow></TableHeader><TableBody>{contract.services.map((service) => <TableRow key={service.id}>
+              <TableCell>{service.service_name || '—'}</TableCell><TableCell>{amount(service.price)} YER</TableCell>
+            </TableRow>)}</TableBody></Table>
+          </div>
+        </section>}
+
+        <section className="space-y-3">
+          <h3 className="font-semibold">{language === 'ar' ? 'جدول الأقساط' : 'Installment schedule'}</h3>
+          <div className="overflow-x-auto rounded-xl border">
+            <Table><TableHeader><TableRow>
+              <TableHead>#</TableHead>
+              <TableHead>{language === 'ar' ? 'تاريخ الاستحقاق' : 'Due date'}</TableHead>
+              <TableHead>{language === 'ar' ? 'القيمة' : 'Amount'}</TableHead>
+              <TableHead>{language === 'ar' ? 'المدفوع' : 'Paid'}</TableHead>
+              <TableHead>{language === 'ar' ? 'المتبقي' : 'Remaining'}</TableHead>
+            </TableRow></TableHeader><TableBody>{contract.installments.map((installment) => <TableRow key={installment.id}>
+              <TableCell>{installment.sequence}</TableCell>
+              <TableCell>{installment.due_date || '—'}</TableCell>
+              <TableCell>{amount(installment.amount)} YER</TableCell>
+              <TableCell className="text-emerald-700">{amount(installment.paid_amount)} YER</TableCell>
+              <TableCell className="text-amber-700">{amount(installment.remaining)} YER</TableCell>
+            </TableRow>)}</TableBody></Table>
+          </div>
+          {!contract.installments.length && <p className="text-sm text-muted-foreground">{language === 'ar' ? 'لا يوجد جدول أقساط لهذا العقد.' : 'No installments are scheduled for this contract.'}</p>}
+        </section>
+
+        <div className="hidden">
+          <div ref={agriContractPrintRef} className="bg-white p-8 text-black" style={{ direction: language === 'ar' ? 'rtl' : 'ltr', fontFamily: 'Arial, sans-serif' }}>
+            <header className="mb-6 border-b-4 border-emerald-700 pb-4 text-center">
+              <h1 className="text-3xl font-bold text-emerald-800">{language === 'ar' ? 'عقد استثمار زراعي' : 'AGRICULTURAL INVESTMENT CONTRACT'}</h1>
+              <p className="mt-2 font-mono" dir="ltr">{contract.contract_number}</p>
+              <p className="mt-1 text-sm">{language === 'ar' ? 'تاريخ بداية العقد' : 'Contract start date'}: {contract.start_date || '—'}</p>
+            </header>
+            <div className="mb-6 grid grid-cols-2 gap-3 text-sm">
+              <p>{language === 'ar' ? 'المستثمر' : 'Investor'}: <b>{contract.customer?.name || '—'}</b></p>
+              <p>{language === 'ar' ? 'المندوب' : 'Representative'}: <b>{contract.sales_representative?.name || '—'}</b></p>
+              <p>{language === 'ar' ? 'الفرع' : 'Branch'}: <b>{contract.branch || '—'}</b></p>
+              <p>{language === 'ar' ? 'دورية السداد' : 'Payment frequency'}: <b>{frequency ? language === 'ar' ? frequency.ar : frequency.en : contract.payment_frequency}</b></p>
+            </div>
+            {contract.plots.map((plot) => <section key={plot.id} className="mb-5">
+              <h2 className="rounded bg-gray-100 p-2 font-bold">{plot.location_name || '—'} · {language === 'ar' ? 'قطعة' : 'Plot'} {plot.plot_number} · {amount(plot.feddan)} {language === 'ar' ? 'فدان' : 'feddans'}</h2>
+              <table className="mt-2 w-full border text-sm"><thead><tr className="bg-gray-50">
+                <th className="border p-2 text-start">{language === 'ar' ? 'المحصول' : 'Crop'}</th><th className="border p-2 text-start">{language === 'ar' ? 'المساحة' : 'Area'}</th><th className="border p-2 text-start">{language === 'ar' ? 'القيمة' : 'Value'}</th>
+              </tr></thead><tbody>{plot.crops.map((crop) => <tr key={crop.id}><td className="border p-2">{crop.product_name || '—'}</td><td className="border p-2">{amount(crop.feddan)}</td><td className="border p-2">{amount(crop.total_price)} YER</td></tr>)}</tbody></table>
+            </section>)}
+            {contract.services.length > 0 && <section className="mb-5">
+              <h2 className="rounded bg-gray-100 p-2 font-bold">{language === 'ar' ? 'الخدمات الثانوية' : 'Additional services'}</h2>
+              <table className="mt-2 w-full border text-sm"><thead><tr className="bg-gray-50"><th className="border p-2 text-start">{language === 'ar' ? 'الخدمة' : 'Service'}</th><th className="border p-2 text-start">{language === 'ar' ? 'السعر' : 'Price'}</th></tr></thead>
+                <tbody>{contract.services.map((service) => <tr key={service.id}><td className="border p-2">{service.service_name || '—'}</td><td className="border p-2">{amount(service.price)} YER</td></tr>)}</tbody>
+              </table>
+            </section>}
+            <section className="mb-5">
+              <h2 className="rounded bg-gray-100 p-2 font-bold">{language === 'ar' ? 'ملخص المبالغ' : 'Financial summary'}</h2>
+              <div className="mt-2 grid grid-cols-2 gap-2 text-sm">
+                <p>{language === 'ar' ? 'الميزانية' : 'Budget'}: <b>{amount(contract.budget)} YER</b></p>
+                <p>{language === 'ar' ? 'قيمة المحاصيل' : 'Crop value'}: <b>{amount(contract.crops_total)} YER</b></p>
+                <p>{language === 'ar' ? 'الخدمات الثانوية' : 'Additional services'}: <b>{amount(contract.services_total)} YER</b></p>
+                <p>{language === 'ar' ? 'إجمالي العقد' : 'Contract total'}: <b>{amount(contract.grand_total)} YER</b></p>
+                <p>{language === 'ar' ? 'الدفعة الأولى' : 'Initial payment'}: <b>{amount(contract.initial_payment_amount)} YER</b></p>
+                <p>{language === 'ar' ? 'المبالغ المستردة' : 'Refunded'}: <b>{amount(contract.refunded_amount)} YER</b></p>
+                <p>{language === 'ar' ? 'المدفوع' : 'Collected'}: <b>{amount(contract.net_paid_amount ?? contract.paid_amount)} YER</b></p>
+                <p>{language === 'ar' ? 'المتبقي' : 'Remaining'}: <b>{amount(contract.remaining_amount)} YER</b></p>
+              </div>
+            </section>
+            {contract.installments.length > 0 && <section>
+              <h2 className="rounded bg-gray-100 p-2 font-bold">{language === 'ar' ? 'جدول الأقساط' : 'Installment schedule'}</h2>
+              <table className="mt-2 w-full border text-sm"><thead><tr className="bg-gray-50">
+                <th className="border p-2 text-start">#</th><th className="border p-2 text-start">{language === 'ar' ? 'الاستحقاق' : 'Due date'}</th><th className="border p-2 text-start">{language === 'ar' ? 'القيمة' : 'Amount'}</th><th className="border p-2 text-start">{language === 'ar' ? 'المدفوع' : 'Paid'}</th><th className="border p-2 text-start">{language === 'ar' ? 'المتبقي' : 'Remaining'}</th>
+              </tr></thead><tbody>{contract.installments.map((installment) => <tr key={installment.id}><td className="border p-2">{installment.sequence}</td><td className="border p-2">{installment.due_date || '—'}</td><td className="border p-2">{amount(installment.amount)} YER</td><td className="border p-2">{amount(installment.paid_amount)} YER</td><td className="border p-2">{amount(installment.remaining)} YER</td></tr>)}</tbody></table>
+            </section>}
+          </div>
+        </div>
+      </div>;
+    })()}
+  </DialogContent>
+</Dialog>
+
 {/* ========== Customer 360 Dialog ========== */}
 <Dialog open={!!statementCustomerId} onOpenChange={() => setStatementCustomerId(null)}>
   <DialogContent className="w-[calc(100vw-2rem)] max-w-5xl max-h-[90vh] overflow-y-auto" dir={direction}>
@@ -1386,7 +1552,7 @@ const handleToggleStatus = (customer: Customer) => {
           <div className="rounded-lg border bg-muted/30 p-3"><p className="text-xs text-muted-foreground">{language === 'ar' ? 'المستثمر' : 'Investor'}</p><p className="mt-1 font-bold">{investor?.name || '—'}</p></div>
           <div className="rounded-lg border bg-muted/30 p-3"><p className="text-xs text-muted-foreground">{language === 'ar' ? 'العقود' : 'Contracts'}</p><p className="mt-1 font-bold">{investorContracts.length}</p></div>
           <div className="rounded-lg border bg-muted/30 p-3"><p className="text-xs text-muted-foreground">{language === 'ar' ? 'قيمة العقود' : 'Contract value'}</p><p className="mt-1 font-bold">{investorContracts.reduce((sum, contract) => sum + Number(contract.grand_total || 0), 0).toLocaleString()} YER</p></div>
-          <div className="rounded-lg border bg-muted/30 p-3"><p className="text-xs text-muted-foreground">{language === 'ar' ? 'المتحصل / المتبقي' : 'Collected / Remaining'}</p><p className="mt-1 font-bold text-green-600">{investorContracts.reduce((sum, contract) => sum + Number(contract.paid_amount || 0), 0).toLocaleString()} / <span className="text-amber-600">{investorContracts.reduce((sum, contract) => sum + Number(contract.remaining_amount || 0), 0).toLocaleString()}</span></p></div>
+          <div className="rounded-lg border bg-muted/30 p-3"><p className="text-xs text-muted-foreground">{language === 'ar' ? 'المتحصل / المتبقي' : 'Collected / Remaining'}</p><p className="mt-1 font-bold text-green-600">{investorContracts.reduce((sum, contract) => sum + Number(contract.net_paid_amount ?? contract.paid_amount ?? 0), 0).toLocaleString()} / <span className="text-amber-600">{investorContracts.reduce((sum, contract) => sum + Number(contract.remaining_amount || 0), 0).toLocaleString()}</span></p></div>
         </div>
         <div className="overflow-x-auto rounded-lg border">
           <Table className="min-w-[980px]">
@@ -1405,15 +1571,20 @@ const handleToggleStatus = (customer: Customer) => {
                 <TableCell dir="ltr" className="font-medium">{contract.contract_number}</TableCell>
                 <TableCell>{contract.plots.map((plot) => `${plot.location_name || '-'} — ${language === 'ar' ? 'قطعة' : 'Plot'} ${plot.plot_number}`).join(' | ')}</TableCell>
                 <TableCell>{Number(contract.grand_total).toLocaleString()} YER</TableCell>
-                <TableCell className="text-green-600">{Number(contract.paid_amount).toLocaleString()} YER</TableCell>
+                <TableCell className="text-green-600">{Number(contract.net_paid_amount ?? contract.paid_amount).toLocaleString()} YER</TableCell>
                 <TableCell className="text-amber-600">{Number(contract.remaining_amount).toLocaleString()} YER</TableCell>
                 <TableCell>{language === 'ar' ? FREQUENCY_LABELS[contract.payment_frequency].ar : FREQUENCY_LABELS[contract.payment_frequency].en}</TableCell>
                 <TableCell><Badge variant={contract.status === 'active' ? 'default' : 'secondary'}>{contract.status === 'active' ? language === 'ar' ? 'نشط' : 'Active' : language === 'ar' ? 'ملغي' : 'Cancelled'}</Badge></TableCell>
                 <TableCell>
-                  {contract.status === 'active' && contract.installments.find((installment) => Number(installment.remaining) > 0) ? (() => {
+                  <div className="flex flex-wrap items-center gap-1">
+                    <Button size="sm" variant="outline" className="gap-1" onClick={() => setSelectedAgriContract(contract)}>
+                      <Eye size={14} />{language === 'ar' ? 'عرض العقد' : 'View contract'}
+                    </Button>
+                    {contract.status === 'active' && contract.installments.find((installment) => Number(installment.remaining) > 0) ? (() => {
                     const installment = contract.installments.find((item) => Number(item.remaining) > 0)!;
                     return <Button size="sm" className="gap-1" onClick={() => submitAgriCollection(contract, installment.id)}><Wallet size={14} />{language === 'ar' ? 'تحصيل' : 'Collect'}</Button>;
-                  })() : <span className="text-xs text-muted-foreground">—</span>}
+                    })() : null}
+                  </div>
                 </TableCell>
               </TableRow>)}
             </TableBody>
@@ -1527,12 +1698,12 @@ const handleToggleStatus = (customer: Customer) => {
             onChange={(e) => setEditCustomer({ ...editCustomer, address: e.target.value })}
           />
         </div>
-        <div className="rounded-md border bg-muted/20 p-3 space-y-2">
+        {!isAgri && <div className="rounded-md border bg-muted/20 p-3 space-y-2">
           <p className="text-sm font-medium">بيانات دخول بوابة العميل</p>
           <Input placeholder="البريد المستخدم للدخول" type="email" value={editCustomer.portal_email} onChange={(e) => setEditCustomer({ ...editCustomer, portal_email: e.target.value })} dir="ltr" />
           <Input placeholder="كلمة مرور جديدة (8 أحرف على الأقل)" type="password" value={editCustomer.portal_password} onChange={(e) => setEditCustomer({ ...editCustomer, portal_password: e.target.value })} dir="ltr" />
           <p className="text-xs text-muted-foreground">اترك كلمة المرور فارغة إذا كنت لا تريد تغيير بيانات الدخول.</p>
-        </div>
+        </div>}
         
         <div className="flex gap-2">
           <Button

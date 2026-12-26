@@ -74,6 +74,15 @@ export interface AgriInstallmentPayment {
   created_by: number | null;
 }
 
+export interface AgriContractRefund {
+  id: number;
+  amount: number;
+  refunded_at: string | null;
+  treasury_name: string | null;
+  notes: string | null;
+  created_by: number | null;
+}
+
 export interface AgriInstallment {
   id: number;
   sequence: number;
@@ -96,8 +105,13 @@ export interface AgriContract {
   customer: { id: number; name: string; phone: string | null } | null;
   sales_representative: { id: number; name: string } | null;
   branch: string | null;
+  treasury_id: number | null;
+  treasury_name: string | null;
   budget: number;
   paid_amount: number;
+  initial_payment_amount: number;
+  refunded_amount: number;
+  net_paid_amount: number;
   crops_total: number;
   services_total: number;
   grand_total: number;
@@ -110,6 +124,7 @@ export interface AgriContract {
   plots: AgriPlot[];
   services: AgriContractServiceLine[];
   installments: AgriInstallment[];
+  refunds: AgriContractRefund[];
 }
 
 export const FREQUENCY_LABELS: Record<PaymentFrequency, { ar: string; en: string; periods: number }> = {
@@ -174,6 +189,13 @@ export const agriService = {
   },
   async cancelContract(id: number): Promise<AgriContract> {
     const r = await api.post(`/agri/contracts/${id}/cancel`);
+    return r.data.data;
+  },
+  async refundContract(id: number, amount: number, notes?: string | null): Promise<AgriContract> {
+    const r = await api.post(`/agri/contracts/${id}/refund`, {
+      amount,
+      ...(notes ? { notes } : {}),
+    });
     return r.data.data;
   },
   async payInstallment(

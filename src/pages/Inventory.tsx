@@ -25,13 +25,15 @@ import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Card, CardContent } from '@/components/ui/card';
-import { Plus, Search, Package, ArrowRightLeft, Bell, ClipboardList, Palette, Filter, X, Tag, Gift, CarFront, FileSpreadsheet, SlidersHorizontal } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { Plus, Search, Package, ArrowRightLeft, Bell, ClipboardList, Palette, Filter, X, Tag, Gift, CarFront, FileSpreadsheet, SlidersHorizontal, Pencil, Trash2, Sprout } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { toast } from '@/hooks/use-toast';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '@/lib/api';
 import { ProductVariant } from '@/hooks/useVariantData';
 import * as XLSX from 'xlsx';
+import { agriService, type AgriServiceItem } from '@/services/AgriService';
 
 const ITEMS_PER_PAGE = 10;
 
@@ -242,7 +244,7 @@ const Inventory: React.FC = () => {
   const isManufacturingBusiness = user?.business_type === 'manufacturing';
   const isAgriBusiness = user?.business_type === 'agri_investment';
   const hasAllBranchAccess = permissions.includes('all_branch') || permissions.includes('*');
-  const [activeTab, setActiveTab] = useState('products');
+  const [activeTab, setActiveTab] = useState(user?.business_type === 'agri_investment' ? 'crops' : 'products');
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [showProductForm, setShowProductForm] = useState(false);
@@ -254,6 +256,8 @@ const Inventory: React.FC = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const [showVariantsModal, setShowVariantsModal] = useState(false);
   const [selectedProductForVariants, setSelectedProductForVariants] = useState<any>(null);
+  const [secondaryServiceName, setSecondaryServiceName] = useState('');
+  const [editingSecondaryService, setEditingSecondaryService] = useState<AgriServiceItem | null>(null);
 
   // Filters
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -264,13 +268,47 @@ const Inventory: React.FC = () => {
   const [isCategoryCollapsed, setIsCategoryCollapsed] = useState(false);
 
   const queryClient = useQueryClient();
+  const { data: agriServices = [], isLoading: agriServicesLoading, isError: agriServicesError, refetch: refetchAgriServices } = useQuery({
+    queryKey: ['agri-services'],
+    queryFn: () => agriService.getServices(),
+    enabled: isAgriBusiness,
+  });
+
+  const saveAgriServiceMutation = useMutation({
+    mutationFn: () => editingSecondaryService
+      ? agriService.updateService(editingSecondaryService.id, { name: secondaryServiceName.trim(), name_ar: secondaryServiceName.trim() })
+      : agriService.createService({ name: secondaryServiceName.trim(), name_ar: secondaryServiceName.trim() }),
+    onSuccess: async () => {
+      setSecondaryServiceName('');
+      setEditingSecondaryService(null);
+      await queryClient.invalidateQueries({ queryKey: ['agri-services'] });
+      toast({ title: language === 'ar' ? 'تم حفظ الخدمة' : 'Service saved' });
+    },
+    onError: () => toast({
+      title: language === 'ar' ? 'تعذر حفظ الخدمة' : 'Could not save service',
+      variant: 'destructive',
+    }),
+  });
+
+  const deleteAgriServiceMutation = useMutation({
+    mutationFn: (id: number) => agriService.deleteService(id),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['agri-services'] });
+      toast({ title: language === 'ar' ? 'تم حذف الخدمة' : 'Service deleted' });
+    },
+    onError: () => toast({
+      title: language === 'ar' ? 'تعذر حذف الخدمة' : 'Could not delete service',
+      variant: 'destructive',
+    }),
+  });
 
   React.useEffect(() => {
-    if (!isAgriBusiness) return;
-    setActiveTab('products');
-    setStockFilter('all');
-    setWarehouseFilter('all');
-    setSortBy('created_desc');
+    setActiveTab(isAgriBusiness ? 'crops' : 'products');
+    if (isAgriBusiness) {
+      setStockFilter('all');
+      setWarehouseFilter('all');
+      setSortBy('created_desc');
+    }
   }, [isAgriBusiness]);
 
   // المستودع النشط
@@ -431,7 +469,7 @@ const Inventory: React.FC = () => {
       const productType = raw?.product_type || 'good';
       if (activeTab === 'materials') {
         if (productType !== 'material') return false;
-      } else if (activeTab === 'products') {
+      } else if (activeTab === 'products' || activeTab === 'crops') {
         if (productType === 'material') return false;
       }
       const query = searchQuery.trim().toLocaleLowerCase();
@@ -1100,14 +1138,14 @@ const Inventory: React.FC = () => {
                   {language === 'ar' ? 'تحديث سريع' : 'Quick update'}
                 </Button>
               )}
-              <Button onClick={activeTab === 'materials' && isManufacturingBusiness ? handleAddMaterial : handleAddProduct} className="rounded-lg">
+              {(!isAgriBusiness || activeTab === 'crops') && <Button onClick={activeTab === 'materials' && isManufacturingBusiness ? handleAddMaterial : handleAddProduct} className="rounded-lg">
                 <Plus size={16} className="me-2" />
                 {isAgriBusiness
                   ? language === 'ar' ? 'إضافة محصول' : 'Add crop'
                   : language === 'ar'
                     ? activeTab === 'materials' ? 'إضافة خامة' : 'إضافة منتج'
                     : activeTab === 'materials' ? 'Add material' : 'Add product'}
-              </Button>
+              </Button>}
             </div>
           }
         />
@@ -1117,7 +1155,8 @@ const Inventory: React.FC = () => {
             value={activeTab}
             onChange={setActiveTab}
             tabs={[
-              { value: 'products', label: isAgriBusiness ? language === 'ar' ? 'المحاصيل' : 'Crops' : language === 'ar' ? 'المنتجات' : 'Products', icon: <Package size={14} /> },
+              { value: isAgriBusiness ? 'crops' : 'products', label: isAgriBusiness ? language === 'ar' ? 'المحاصيل' : 'Crops' : language === 'ar' ? 'المنتجات' : 'Products', icon: <Package size={14} /> },
+              ...(isAgriBusiness ? [{ value: 'secondary-services', label: language === 'ar' ? 'الخدمات الثانوية' : 'Secondary services', icon: <Sprout size={14} /> }] : []),
               ...(!isAgriBusiness && isManufacturingBusiness ? [{ value: 'materials', label: language === 'ar' ? 'الخامات' : 'Materials', icon: <Palette size={14} /> }] : []),
               ...(!isAgriBusiness ? [
                 { value: 'transfers', label: language === 'ar' ? 'التحويلات' : 'Transfers', icon: <ArrowRightLeft size={14} /> },
@@ -1169,7 +1208,7 @@ const Inventory: React.FC = () => {
             </Card>
           </TabsContent>}
 
-          <TabsContent value="products" className="flex-1 flex flex-col mt-2">
+          <TabsContent value={isAgriBusiness ? 'crops' : 'products'} className="flex-1 flex flex-col mt-2">
             <Card className="mb-4">
               <CardContent className="p-4">
                 <div className="flex items-center gap-2 mb-3">
@@ -1385,6 +1424,104 @@ const Inventory: React.FC = () => {
               </div>
             </div>
           </TabsContent>
+
+          {isAgriBusiness && <TabsContent value="secondary-services" className="flex-1 mt-2">
+            <Card className="border-border">
+              <CardContent className="space-y-5 p-4 md:p-6">
+                <div>
+                  <h2 className="text-lg font-semibold">{language === 'ar' ? 'الخدمات الثانوية' : 'Secondary services'}</h2>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    {language === 'ar' ? 'إدارة الخدمات التي يمكن إضافتها إلى عقود الاستثمار الزراعي.' : 'Manage services that can be added to agricultural investment contracts.'}
+                  </p>
+                </div>
+
+                <form
+                  className="flex flex-col gap-2 sm:flex-row"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    if (secondaryServiceName.trim()) saveAgriServiceMutation.mutate();
+                  }}
+                >
+                  <Input
+                    value={secondaryServiceName}
+                    onChange={(event) => setSecondaryServiceName(event.target.value)}
+                    placeholder={language === 'ar' ? 'اسم الخدمة الثانوية' : 'Secondary service name'}
+                    aria-label={language === 'ar' ? 'اسم الخدمة الثانوية' : 'Secondary service name'}
+                    className="sm:max-w-md"
+                  />
+                  <Button type="submit" disabled={!secondaryServiceName.trim() || saveAgriServiceMutation.isPending} className="gap-2">
+                    <Plus size={16} />
+                    {editingSecondaryService
+                      ? language === 'ar' ? 'حفظ التعديل' : 'Save changes'
+                      : language === 'ar' ? 'إضافة خدمة' : 'Add service'}
+                  </Button>
+                  {editingSecondaryService && <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => { setEditingSecondaryService(null); setSecondaryServiceName(''); }}
+                  >
+                    {language === 'ar' ? 'إلغاء' : 'Cancel'}
+                  </Button>}
+                </form>
+
+                {agriServicesLoading ? (
+                  <div className="flex h-32 items-center justify-center">
+                    <div className="h-7 w-7 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+                  </div>
+                ) : agriServicesError ? (
+                  <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed p-8 text-center">
+                    <p className="text-sm text-destructive">{language === 'ar' ? 'تعذر تحميل الخدمات الثانوية.' : 'Could not load secondary services.'}</p>
+                    <Button type="button" variant="outline" size="sm" onClick={() => refetchAgriServices()}>
+                      {language === 'ar' ? 'إعادة المحاولة' : 'Retry'}
+                    </Button>
+                  </div>
+                ) : agriServices.length ? (
+                  <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                    {agriServices.map((service) => <div key={service.id} className="flex items-center justify-between gap-3 rounded-xl border bg-card p-4">
+                      <div className="min-w-0">
+                        <p className="truncate font-medium">{language === 'ar' ? service.name_ar || service.name : service.name}</p>
+                        <Badge variant={service.active ? 'default' : 'secondary'} className="mt-2">
+                          {service.active ? language === 'ar' ? 'نشطة' : 'Active' : language === 'ar' ? 'متوقفة' : 'Inactive'}
+                        </Badge>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          title={language === 'ar' ? 'تعديل الخدمة' : 'Edit service'}
+                          onClick={() => {
+                            setEditingSecondaryService(service);
+                            setSecondaryServiceName(language === 'ar' ? service.name_ar || service.name : service.name);
+                          }}
+                        >
+                          <Pencil size={16} />
+                        </Button>
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          className="text-destructive hover:text-destructive"
+                          title={language === 'ar' ? 'حذف الخدمة' : 'Delete service'}
+                          disabled={deleteAgriServiceMutation.isPending}
+                          onClick={() => {
+                            const confirmed = window.confirm(language === 'ar' ? `هل تريد حذف خدمة "${service.name_ar || service.name}"؟` : `Delete service "${service.name}"?`);
+                            if (confirmed) deleteAgriServiceMutation.mutate(service.id);
+                          }}
+                        >
+                          <Trash2 size={16} />
+                        </Button>
+                      </div>
+                    </div>)}
+                  </div>
+                ) : (
+                  <p className="rounded-xl border border-dashed py-10 text-center text-sm text-muted-foreground">
+                    {language === 'ar' ? 'لا توجد خدمات ثانوية بعد. أضف أول خدمة من الأعلى.' : 'No secondary services yet. Add the first service above.'}
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+          </TabsContent>}
 
           {!isAgriBusiness && <>
           <TabsContent value="transfers" className="flex-1 mt-2">

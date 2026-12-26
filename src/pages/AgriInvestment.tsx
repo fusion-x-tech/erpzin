@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useReactToPrint } from "react-to-print";
 import { toast } from "sonner";
 import {
-  Sprout, Plus, MapPin, Eye, Printer, Ban, Wallet, Trash2, Pencil,
+  Sprout, Plus, MapPin, Eye, Printer, Ban, Wallet, Trash2, Pencil, Users,
   Search, Ruler, Layers, BadgePercent, Users, FileText, CircleDollarSign,
 } from "lucide-react";
 import MainLayout from "@/components/layout/MainLayout";
@@ -152,6 +152,12 @@ const AgriInvestment: React.FC<AgriInvestmentProps> = ({ mode = "overview" }) =>
     onError: (e) => toast.error(apiErrorMessage(e, ar ? "تعذر إلغاء العقد" : "Failed to cancel")),
   });
 
+  const refundMutation = useMutation({
+    mutationFn: ({ id, amount }: { id: number; amount: number }) => agriService.refundContract(id, amount),
+    onSuccess: (c) => { toast.success(ar ? "تم تسجيل رد المبلغ" : "Refund recorded"); invalidate(); setViewContract(c); },
+    onError: (e) => toast.error(apiErrorMessage(e, ar ? "تعذر تسجيل رد المبلغ" : "Failed to record refund")),
+  });
+
   const payMutation = useMutation({
     mutationFn: ({ contractId, installmentId, amount, promisedAt }: { contractId: number; installmentId: number; amount: number; promisedAt?: string | null }) =>
       agriService.payInstallment(contractId, installmentId, amount, promisedAt || null),
@@ -223,6 +229,7 @@ const AgriInvestment: React.FC<AgriInvestmentProps> = ({ mode = "overview" }) =>
   }
 
   function handleSubmit() {
+    if (!treasuryId) return toast.error(ar ? "اختر خزنة العقد أولاً" : "Select the contract treasury first");
     if (!customerId) return toast.error(ar ? "اختر العميل أولاً" : "Select customer first");
     if (!budget || num(budget) <= 0) return toast.error(ar ? "اكتب ميزانية العميل" : "Enter customer budget");
     for (const p of plots) {
@@ -281,7 +288,7 @@ const AgriInvestment: React.FC<AgriInvestmentProps> = ({ mode = "overview" }) =>
   const availableFeddans = locations.reduce((sum, loc) => sum + num(loc.available_feddan), 0);
   const activeContracts = contracts.filter((contract) => contract.status === "active").length;
   const totalContractValue = contracts.reduce((sum, contract) => sum + num(contract.grand_total), 0);
-  const totalCollected = contracts.reduce((sum, contract) => sum + num(contract.paid_amount), 0);
+  const totalCollected = contracts.reduce((sum, contract) => sum + num(contract.net_paid_amount ?? contract.paid_amount), 0);
 
   return (
     <MainLayout>
@@ -363,45 +370,123 @@ const AgriInvestment: React.FC<AgriInvestmentProps> = ({ mode = "overview" }) =>
         )}
 
         {mode === "locations" && (
-        <div>
-        {/* Locations overview */}
-        <div className="grid gap-4 md:grid-cols-2">
-          {locations.map((loc) => (
-            <Card key={loc.id}>
-              <CardHeader className="pb-2">
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <MapPin className="h-5 w-5 text-green-600" /> {loc.name}
-                  <Badge variant="secondary">{fmt(loc.total_feddan)} {ar ? "فدان" : "feddan"}</Badge>
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2 text-sm">
-                <div className="flex justify-between">
-                  <span>{ar ? "محجوز" : "Booked"}: <b>{fmt(loc.used_feddan)}</b></span>
-                  <span>{ar ? "متاح" : "Available"}: <b className="text-green-700">{fmt(loc.available_feddan)}</b></span>
-                </div>
-                {loc.plots.length > 0 ? (
-                  <div className="flex flex-wrap gap-1.5">
-                    {loc.plots.map((p) => (
-                      <Badge key={p.id} variant="outline">
-                        {ar ? "قطعة" : "Plot"} {p.plot_number} — {fmt(p.feddan)} {ar ? "فدان" : ""} ({p.customer_name})
-                      </Badge>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-muted-foreground">{ar ? "لا توجد حجوزات بعد" : "No bookings yet"}</p>
-                )}
-              </CardContent>
-            </Card>
-          ))}
-          {locations.length === 0 && (
-            <Card>
-              <CardContent className="py-6 text-sm text-muted-foreground">
-                {ar ? "لا توجد أراضٍ بعد. أضف المكانين من زر الإعدادات." : "No lands yet. Add locations from Settings."}
-              </CardContent>
-            </Card>
-          )}
-        </div>
-        </div>
+          <section className="space-y-5">
+            <div className="grid gap-3 sm:grid-cols-3">
+              {[
+                { label: ar ? "إجمالي المساحة" : "Total area", value: totalFeddans, icon: Ruler, tone: "text-sky-700 bg-sky-100 dark:bg-sky-950/50 dark:text-sky-300" },
+                { label: ar ? "المساحة المحجوزة" : "Booked area", value: bookedFeddans, icon: Layers, tone: "text-amber-700 bg-amber-100 dark:bg-amber-950/50 dark:text-amber-300" },
+                { label: ar ? "المساحة المتاحة" : "Available area", value: availableFeddans, icon: Sprout, tone: "text-emerald-700 bg-emerald-100 dark:bg-emerald-950/50 dark:text-emerald-300" },
+              ].map(({ label, value, icon: Icon, tone }) => (
+                <Card key={label} className="border-border/70 shadow-sm">
+                  <CardContent className="flex items-center justify-between gap-4 p-4">
+                    <div className="min-w-0">
+                      <p className="text-sm text-muted-foreground">{label}</p>
+                      <p className="mt-1 text-2xl font-bold tabular-nums">{fmt(value)} <span className="text-sm font-medium text-muted-foreground">{ar ? "فدان" : "feddans"}</span></p>
+                    </div>
+                    <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${tone}`}><Icon className="h-5 w-5" /></span>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+
+            {locationsQ.isLoading ? (
+              <Card><CardContent className="py-12 text-center text-sm text-muted-foreground">{ar ? "جاري تحميل الأراضي..." : "Loading locations..."}</CardContent></Card>
+            ) : locationsQ.isError ? (
+              <Card className="border-destructive/40">
+                <CardContent className="flex flex-wrap items-center justify-between gap-3 py-6">
+                  <p className="text-sm text-destructive">{ar ? "تعذر تحميل الأراضي والمواقع." : "Could not load lands and locations."}</p>
+                  <Button size="sm" variant="outline" onClick={() => locationsQ.refetch()}>{ar ? "إعادة المحاولة" : "Retry"}</Button>
+                </CardContent>
+              </Card>
+            ) : locations.length === 0 ? (
+              <Card className="border-dashed">
+                <CardContent className="flex flex-col items-center py-12 text-center">
+                  <span className="mb-3 grid h-14 w-14 place-items-center rounded-2xl bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"><MapPin className="h-7 w-7" /></span>
+                  <h2 className="font-semibold">{ar ? "ابدأ بإضافة أول موقع" : "Add your first location"}</h2>
+                  <p className="mt-1 max-w-md text-sm text-muted-foreground">{ar ? "سجّل اسم الأرض وإجمالي مساحتها، وبعدها هتظهر هنا الحجوزات والمساحة المتاحة." : "Add the land name and total area to track bookings and availability here."}</p>
+                  <Button className="mt-4" onClick={() => setShowSettings(true)}><Plus className="me-2 h-4 w-4" />{ar ? "إضافة موقع" : "Add location"}</Button>
+                </CardContent>
+              </Card>
+            ) : (
+              <div className="grid gap-4 xl:grid-cols-2">
+                {locations.map((loc) => {
+                  const total = num(loc.total_feddan);
+                  const booked = num(loc.used_feddan);
+                  const available = num(loc.available_feddan);
+                  const bookedPercent = total > 0 ? Math.min((booked / total) * 100, 100) : 0;
+                  return (
+                    <Card key={loc.id} className={`overflow-hidden border-border/70 shadow-sm ${locations.length === 1 ? "xl:col-span-2" : ""}`}>
+                      <CardHeader className="border-b bg-muted/20 pb-4">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div className="flex min-w-0 items-center gap-3">
+                            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"><MapPin className="h-5 w-5" /></span>
+                            <div className="min-w-0">
+                              <CardTitle className="truncate text-lg">{loc.name}</CardTitle>
+                              <p className="mt-1 text-xs text-muted-foreground">{loc.plots.length} {ar ? "قطعة محجوزة" : "booked plots"}</p>
+                            </div>
+                          </div>
+                          <Badge variant="secondary" className="shrink-0 px-3 py-1 text-sm tabular-nums">{fmt(total)} {ar ? "فدان إجمالي" : "total feddans"}</Badge>
+                        </div>
+                      </CardHeader>
+                      <CardContent className="space-y-5 p-5">
+                        <div className="space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                            <span className="text-muted-foreground">{ar ? "نسبة إشغال الأرض" : "Land occupancy"}</span>
+                            <span className="font-semibold tabular-nums">{fmt(bookedPercent)}%</span>
+                          </div>
+                          <div
+                            className="h-2.5 overflow-hidden rounded-full bg-muted"
+                            role="progressbar"
+                            aria-label={ar ? `المساحة المحجوزة من ${total} فدان` : `${booked} of ${total} feddans booked`}
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                            aria-valuenow={Math.round(bookedPercent)}
+                          >
+                            <div className="h-full rounded-full bg-emerald-500 transition-[width]" style={{ width: `${bookedPercent}%` }} />
+                          </div>
+                          <div className="grid grid-cols-2 gap-3 pt-1">
+                            <div className="rounded-xl border bg-amber-50/70 p-3 dark:bg-amber-950/20">
+                              <p className="text-xs text-muted-foreground">{ar ? "محجوز" : "Booked"}</p>
+                              <p className="mt-1 font-bold tabular-nums text-amber-700 dark:text-amber-300">{fmt(booked)} <span className="text-xs font-normal">{ar ? "فدان" : "feddans"}</span></p>
+                            </div>
+                            <div className="rounded-xl border bg-emerald-50/70 p-3 dark:bg-emerald-950/20">
+                              <p className="text-xs text-muted-foreground">{ar ? "متاح للحجز" : "Available"}</p>
+                              <p className="mt-1 font-bold tabular-nums text-emerald-700 dark:text-emerald-300">{fmt(available)} <span className="text-xs font-normal">{ar ? "فدان" : "feddans"}</span></p>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div>
+                          <div className="mb-2 flex items-center justify-between gap-2">
+                            <h3 className="text-sm font-semibold">{ar ? "الحجوزات الحالية" : "Current bookings"}</h3>
+                            {loc.plots.length > 0 && <Badge variant="outline">{loc.plots.length}</Badge>}
+                          </div>
+                          {loc.plots.length > 0 ? (
+                            <div className="divide-y rounded-xl border">
+                              {loc.plots.map((plot) => (
+                                <div key={plot.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 p-3">
+                                  <div className="min-w-0">
+                                    <p className="text-sm font-medium">{ar ? "قطعة" : "Plot"} <span dir="ltr">{plot.plot_number}</span></p>
+                                    <p className="mt-0.5 truncate text-xs text-muted-foreground">{plot.customer_name || (ar ? "عميل غير محدد" : "Customer not specified")}</p>
+                                  </div>
+                                  <Badge variant="secondary" className="shrink-0 tabular-nums">{fmt(num(plot.feddan))} {ar ? "فدان" : "feddans"}</Badge>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <div className="rounded-xl border border-dashed px-4 py-5 text-center">
+                              <p className="text-sm font-medium">{ar ? "لا توجد حجوزات على هذا الموقع" : "No bookings for this location"}</p>
+                              <p className="mt-1 text-xs text-muted-foreground">{ar ? "المساحة كاملة متاحة للحجز." : "The full area is available for booking."}</p>
+                            </div>
+                          )}
+                        </div>
+                      </CardContent>
+                    </Card>
+                  );
+                })}
+              </div>
+            )}
+          </section>
         )}
 
         {/* Contracts table */}
@@ -451,7 +536,7 @@ const AgriInvestment: React.FC<AgriInvestmentProps> = ({ mode = "overview" }) =>
                           {c.plots.map((p) => `${p.location_name} — ${ar ? "قطعة" : "Plot"} ${p.plot_number} (${fmt(p.feddan)})`).join(" | ")}
                         </TableCell>
                         <TableCell>{fmt(c.grand_total)}</TableCell>
-                        <TableCell>{fmt(c.paid_amount)}</TableCell>
+                        <TableCell>{fmt(c.net_paid_amount ?? c.paid_amount)}</TableCell>
                         <TableCell>{fmt(c.remaining_amount)}</TableCell>
                         <TableCell>{freqLabel(c.payment_frequency)}</TableCell>
                         <TableCell>
@@ -492,7 +577,8 @@ const AgriInvestment: React.FC<AgriInvestmentProps> = ({ mode = "overview" }) =>
 
       {/* ---------- New contract dialog ---------- */}
       <Dialog open={showForm} onOpenChange={setShowForm}>
-        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-5xl max-h-[92vh] overflow-y-auto p-0">
+          <div className="sticky top-0 z-10 border-b bg-card px-6 py-4">
           <DialogHeader>
             <DialogTitle>{ar ? "عقد استثمار زراعي جديد" : "New Agri Investment Contract"}</DialogTitle>
             <DialogDescription>
@@ -501,71 +587,95 @@ const AgriInvestment: React.FC<AgriInvestmentProps> = ({ mode = "overview" }) =>
                 : "Select customer and rep, enter budget, distribute feddans over numbered plots and crops at total price. Secondary services are outside budget and show on the contract."}
             </DialogDescription>
           </DialogHeader>
+          </div>
 
-          <div className="space-y-5">
+          <div className="space-y-5 px-6 pb-6">
+            <section className="space-y-3 rounded-xl border bg-muted/20 p-4">
+              <div className="flex items-center gap-2">
+                <Users className="h-5 w-5 text-emerald-600" />
+                <h3 className="font-bold">{ar ? "بيانات العقد" : "Contract details"}</h3>
+              </div>
             <div className="grid gap-3 md:grid-cols-3">
               <div>
                 <Label>{ar ? "العميل (المستثمر) *" : "Customer (Investor) *"}</Label>
-                <Select value={customerId} onValueChange={setCustomerId}>
-                  <SelectTrigger><SelectValue placeholder={ar ? "اختر العميل" : "Select customer"} /></SelectTrigger>
-                  <SelectContent>
-                    {(customersQ.data ?? []).map((cu: any) => (
-                      <SelectItem key={cu.id} value={String(cu.id)}>{cu.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <div className="flex gap-2">
+                  <Select value={customerId} onValueChange={setCustomerId}>
+                    <SelectTrigger><SelectValue placeholder={ar ? "اختر العميل" : "Select customer"} /></SelectTrigger>
+                    <SelectContent>
+                      {(customersQ.data ?? []).map((cu: any) => (
+                        <SelectItem key={cu.id} value={String(cu.id)}>{cu.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Button type="button" size="icon" variant="outline" title={ar ? "إضافة عميل جديد" : "Add customer"} onClick={() => navigate("/crm")}>
+                    <Plus className="h-4 w-4" />
+                  </Button>
+                </div>
               </div>
               <div>
                 <Label>{ar ? "المندوب" : "Sales Rep"}</Label>
-                <Select value={repId} onValueChange={setRepId}>
-                  <SelectTrigger><SelectValue placeholder={ar ? "اختر المندوب" : "Select rep"} /></SelectTrigger>
-                  <SelectContent>
-                    {(repsQ.data ?? []).map((r: any) => (
-                      <SelectItem key={r.id} value={String(r.id)}>{r.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <div className="flex gap-2">
+                  <Select value={repId} onValueChange={setRepId}>
+                    <SelectTrigger><SelectValue placeholder={ar ? "اختر المندوب" : "Select rep"} /></SelectTrigger>
+                    <SelectContent>
+                      {(repsQ.data ?? []).map((r: any) => (
+                        <SelectItem key={r.id} value={String(r.id)}>{r.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Button type="button" size="icon" variant="outline" title={ar ? "إضافة مندوب" : "Add sales rep"} onClick={() => navigate("/hr")}><Plus className="h-4 w-4" /></Button>
+                </div>
               </div>
               <div>
                 <Label>{ar ? "الفرع" : "Branch"}</Label>
-                <Select value={branchId} onValueChange={setBranchId}>
-                  <SelectTrigger><SelectValue placeholder={ar ? "اختر الفرع" : "Select branch"} /></SelectTrigger>
-                  <SelectContent>
-                    {(branchesQ.data ?? []).map((b: any) => (
-                      <SelectItem key={b.id} value={String(b.id)}>{b.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <div className="flex gap-2">
+                  <Select value={branchId} onValueChange={setBranchId}>
+                    <SelectTrigger><SelectValue placeholder={ar ? "اختر الفرع" : "Select branch"} /></SelectTrigger>
+                    <SelectContent>
+                      {(branchesQ.data ?? []).map((b: any) => (
+                        <SelectItem key={b.id} value={String(b.id)}>{b.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Button type="button" size="icon" variant="outline" title={ar ? "إضافة فرع" : "Add branch"} onClick={() => navigate("/settings")}><Plus className="h-4 w-4" /></Button>
+                </div>
               </div>
               <div>
-                <Label>{ar ? "الخزنة (للمدفوع)" : "Treasury (for paid)"}</Label>
-                <Select value={treasuryId} onValueChange={setTreasuryId}>
-                  <SelectTrigger><SelectValue placeholder={ar ? "اختر الخزنة" : "Select treasury"} /></SelectTrigger>
-                  <SelectContent>
-                    {(treasuriesQ.data ?? []).map((t: any) => (
-                      <SelectItem key={t.id} value={String(t.id)}>{t.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <Label>{ar ? "خزنة العقد *" : "Contract treasury *"}</Label>
+                <div className="flex gap-2">
+                  <Select value={treasuryId} onValueChange={setTreasuryId}>
+                    <SelectTrigger><SelectValue placeholder={ar ? "اختر الخزنة" : "Select treasury"} /></SelectTrigger>
+                    <SelectContent>
+                      {(treasuriesQ.data ?? []).map((t: any) => (
+                        <SelectItem key={t.id} value={String(t.id)}>{t.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Button type="button" size="icon" variant="outline" title={ar ? "إضافة خزنة" : "Add treasury"} onClick={() => navigate("/finance")}><Plus className="h-4 w-4" /></Button>
+                </div>
               </div>
               <div>
                 <Label>{ar ? "العملة" : "Currency"}</Label>
-                <Select value={currencyId} onValueChange={setCurrencyId}>
-                  <SelectTrigger><SelectValue placeholder={ar ? "اختر العملة" : "Select currency"} /></SelectTrigger>
-                  <SelectContent>
-                    {(currenciesQ.data ?? []).map((cu: any) => (
-                      <SelectItem key={cu.id} value={String(cu.id)}>{cu.code || cu.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <div className="flex gap-2">
+                  <Select value={currencyId} onValueChange={setCurrencyId}>
+                    <SelectTrigger><SelectValue placeholder={ar ? "اختر العملة" : "Select currency"} /></SelectTrigger>
+                    <SelectContent>
+                      {(currenciesQ.data ?? []).map((cu: any) => (
+                        <SelectItem key={cu.id} value={String(cu.id)}>{cu.code || cu.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Button type="button" size="icon" variant="outline" title={ar ? "إضافة عملة" : "Add currency"} onClick={() => navigate("/settings")}><Plus className="h-4 w-4" /></Button>
+                </div>
               </div>
               <div>
                 <Label>{ar ? "تاريخ بداية العقد" : "Start date"}</Label>
                 <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
               </div>
             </div>
+            </section>
 
-            <div className="grid gap-3 md:grid-cols-3 rounded-lg border p-3">
+            <section className="grid gap-3 rounded-xl border bg-emerald-50/40 p-4 md:grid-cols-3 dark:bg-emerald-950/10">
               <div>
                 <Label>{ar ? "ميزانية العميل *" : "Customer budget *"}</Label>
                 <Input type="number" min="0" value={budget} onChange={(e) => setBudget(e.target.value)} placeholder="100000" />
@@ -599,10 +709,10 @@ const AgriInvestment: React.FC<AgriInvestmentProps> = ({ mode = "overview" }) =>
                   <span className="text-destructive"> — {ar ? "المحاصيل أكبر من الميزانية!" : "Crops exceed budget!"}</span>
                 )}
               </p>
-            </div>
+            </section>
 
             {/* Plots */}
-            <div className="space-y-3">
+            <section className="space-y-3 rounded-xl border p-4">
               <div className="flex items-center justify-between">
                 <h3 className="font-semibold flex items-center gap-2"><Ruler className="h-4 w-4" /> {ar ? "القطع (الأرض)" : "Plots (Land)"}</h3>
                 <Button type="button" size="sm" variant="outline" onClick={addPlot}>
@@ -614,16 +724,19 @@ const AgriInvestment: React.FC<AgriInvestmentProps> = ({ mode = "overview" }) =>
                   <div className="grid gap-3 md:grid-cols-4">
                     <div>
                       <Label>{ar ? "المكان *" : "Location *"}</Label>
-                      <Select value={plot.agri_location_id} onValueChange={(v) => updatePlot(pi, "agri_location_id", v)}>
-                        <SelectTrigger><SelectValue placeholder={ar ? "اختر المكان" : "Select location"} /></SelectTrigger>
-                        <SelectContent>
-                          {locations.map((l) => (
-                            <SelectItem key={l.id} value={String(l.id)}>
-                              {l.name} ({ar ? "متاح" : "avail"} {fmt(l.available_feddan)})
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                      <div className="flex gap-2">
+                        <Select value={plot.agri_location_id} onValueChange={(v) => updatePlot(pi, "agri_location_id", v)}>
+                          <SelectTrigger><SelectValue placeholder={ar ? "اختر المكان" : "Select location"} /></SelectTrigger>
+                          <SelectContent>
+                            {locations.map((l) => (
+                              <SelectItem key={l.id} value={String(l.id)}>
+                                {l.name} ({ar ? "متاح" : "avail"} {fmt(l.available_feddan)})
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <Button type="button" size="icon" variant="outline" title={ar ? "إضافة مكان" : "Add location"} onClick={() => setShowSettings(true)}><Plus className="h-4 w-4" /></Button>
+                      </div>
                     </div>
                     <div>
                       <Label>{ar ? "رقم القطعة *" : "Plot number *"}</Label>
@@ -654,14 +767,17 @@ const AgriInvestment: React.FC<AgriInvestmentProps> = ({ mode = "overview" }) =>
                     </div>
                     {plot.crops.map((crop, ci) => (
                       <div key={ci} className="grid gap-2 md:grid-cols-4">
-                        <Select value={crop.product_id} onValueChange={(v) => updateCrop(pi, ci, "product_id", v)}>
-                          <SelectTrigger><SelectValue placeholder={ar ? "اختر المحصول" : "Select crop"} /></SelectTrigger>
-                          <SelectContent>
-                            {(productsQ.data ?? []).map((p: any) => (
-                              <SelectItem key={p.id} value={String(p.id)}>{p.name}</SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
+                        <div className="flex gap-2">
+                          <Select value={crop.product_id} onValueChange={(v) => updateCrop(pi, ci, "product_id", v)}>
+                            <SelectTrigger><SelectValue placeholder={ar ? "اختر المحصول" : "Select crop"} /></SelectTrigger>
+                            <SelectContent>
+                              {(productsQ.data ?? []).map((p: any) => (
+                                <SelectItem key={p.id} value={String(p.id)}>{p.name}</SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <Button type="button" size="icon" variant="outline" title={ar ? "إضافة محصول" : "Add crop"} onClick={() => navigate("/inventory")}><Plus className="h-4 w-4" /></Button>
+                        </div>
                         <Input type="number" min="0" step="0.001" placeholder={ar ? "فدادين المحصول" : "Crop feddans"} value={crop.feddan} onChange={(e) => updateCrop(pi, ci, "feddan", e.target.value)} />
                         <Input type="number" min="0" placeholder={ar ? "السعر الإجمالي" : "Total price"} value={crop.total_price} onChange={(e) => updateCrop(pi, ci, "total_price", e.target.value)} />
                         {plot.crops.length > 1 && (
@@ -678,10 +794,10 @@ const AgriInvestment: React.FC<AgriInvestmentProps> = ({ mode = "overview" }) =>
                   </div>
                 </div>
               ))}
-            </div>
+            </section>
 
             {/* Secondary services */}
-            <div className="space-y-2">
+            <section className="space-y-3 rounded-xl border p-4">
               <div className="flex items-center justify-between">
                 <h3 className="font-semibold flex items-center gap-2"><BadgePercent className="h-4 w-4" /> {ar ? "الخدمات الثانوية (برا الميزانية، وتظهر في العقد)" : "Secondary services (outside budget, shown on contract)"}</h3>
                 <Button
@@ -693,17 +809,20 @@ const AgriInvestment: React.FC<AgriInvestmentProps> = ({ mode = "overview" }) =>
               </div>
               {serviceRows.map((row, idx) => (
                 <div key={idx} className="grid gap-2 md:grid-cols-3">
-                  <Select
-                    value={row.agri_service_id}
-                    onValueChange={(v) => setServiceRows((prev) => prev.map((r, i) => (i === idx ? { ...r, agri_service_id: v } : r)))}
-                  >
-                    <SelectTrigger><SelectValue placeholder={ar ? "اختر الخدمة" : "Select service"} /></SelectTrigger>
-                    <SelectContent>
-                      {services.map((s) => (
-                        <SelectItem key={s.id} value={String(s.id)}>{ar ? (s.name_ar || s.name) : s.name}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <div className="flex gap-2">
+                    <Select
+                      value={row.agri_service_id}
+                      onValueChange={(v) => setServiceRows((prev) => prev.map((r, i) => (i === idx ? { ...r, agri_service_id: v } : r)))}
+                    >
+                      <SelectTrigger><SelectValue placeholder={ar ? "اختر الخدمة" : "Select service"} /></SelectTrigger>
+                      <SelectContent>
+                        {services.map((s) => (
+                          <SelectItem key={s.id} value={String(s.id)}>{ar ? (s.name_ar || s.name) : s.name}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <Button type="button" size="icon" variant="outline" title={ar ? "إضافة خدمة" : "Add service"} onClick={() => setShowSettings(true)}><Plus className="h-4 w-4" /></Button>
+                  </div>
                   <Input
                     type="number" min="0" placeholder={ar ? "السعر" : "Price"}
                     value={row.price}
@@ -717,9 +836,9 @@ const AgriInvestment: React.FC<AgriInvestmentProps> = ({ mode = "overview" }) =>
               {serviceRows.length === 0 && (
                 <p className="text-xs text-muted-foreground">{ar ? "مفيش خدمات ثانوية. ضيف من زر «خدمة» أو من الإعدادات." : "No secondary services. Add one or define them in Settings."}</p>
               )}
-            </div>
+            </section>
 
-            <div className="flex justify-end gap-2">
+            <div className="sticky bottom-0 flex justify-end gap-2 border-t bg-card pt-4">
               <Button variant="outline" onClick={() => setShowForm(false)}>{ar ? "إلغاء" : "Cancel"}</Button>
               <Button onClick={handleSubmit} disabled={createMutation.isPending}>
                 {createMutation.isPending ? (ar ? "جاري الحفظ..." : "Saving...") : (ar ? "إنشاء العقد" : "Create Contract")}
@@ -836,10 +955,33 @@ const AgriInvestment: React.FC<AgriInvestmentProps> = ({ mode = "overview" }) =>
                 <div>{ar ? "إجمالي المحاصيل" : "Crops total"}: <b>{fmt(viewContract.crops_total)}</b></div>
                 <div>{ar ? "الخدمات الثانوية" : "Secondary services"}: <b>{fmt(viewContract.services_total)}</b></div>
                 <div>{ar ? "إجمالي العقد" : "Contract total"}: <b>{fmt(viewContract.grand_total)}</b></div>
-                <div>{ar ? "المدفوع" : "Paid"}: <b>{fmt(viewContract.paid_amount)}</b></div>
+                <div>{ar ? "الخزنة" : "Treasury"}: <b>{viewContract.treasury_name ?? "—"}</b></div>
+                <div>{ar ? "المدفوع" : "Paid"}: <b>{fmt(viewContract.net_paid_amount ?? viewContract.paid_amount)}</b></div>
+                {num(viewContract.initial_payment_amount) > 0 && (
+                  <div>{ar ? "الدفعة الأولى" : "Initial payment"}: <b>{fmt(viewContract.initial_payment_amount)}</b></div>
+                )}
+                {num(viewContract.refunded_amount) > 0 && (
+                  <div>{ar ? "المبالغ المستردة" : "Refunded"}: <b>{fmt(viewContract.refunded_amount)}</b></div>
+                )}
                 <div>{ar ? "المتبقي" : "Remaining"}: <b>{fmt(viewContract.remaining_amount)}</b></div>
                 <div>{ar ? "تاريخ البداية" : "Start date"}: <b>{viewContract.start_date ?? "—"}</b></div>
               </div>
+
+              {viewContract.refunds?.length > 0 && (
+                <div className="rounded border p-3">
+                  <p className="font-semibold text-sm mb-2">{ar ? "سجل رد المبالغ" : "Refund history"}</p>
+                  <div className="space-y-1 text-sm">
+                    {viewContract.refunds.map((refund) => (
+                      <div key={refund.id} className="flex flex-wrap gap-x-3">
+                        <span>{refund.refunded_at ?? "—"}</span>
+                        <b>{fmt(refund.amount)}</b>
+                        <span>{refund.treasury_name ?? viewContract.treasury_name ?? "—"}</span>
+                        {refund.notes && <span className="text-muted-foreground">{refund.notes}</span>}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {viewContract.plots.map((p) => (
                 <div key={p.id} className="rounded border p-3">
@@ -991,6 +1133,35 @@ const AgriInvestment: React.FC<AgriInvestmentProps> = ({ mode = "overview" }) =>
               </div>
 
               <div className="flex justify-end gap-2">
+                {viewContract.status === "active" && num(viewContract.paid_amount) - num(viewContract.refunded_amount) > 0.005 && (
+                  <Button
+                    variant="outline"
+                    disabled={refundMutation.isPending}
+                    onClick={() => {
+                      const amount = Number((num(viewContract.paid_amount) - num(viewContract.refunded_amount)).toFixed(2));
+                      if (window.confirm(ar
+                        ? `تأكيد رد كامل المبلغ المحصل غير المسترد (${fmt(amount)}) من خزنة العقد؟`
+                        : `Refund all unrefunded collections (${fmt(amount)}) from the contract treasury?`)) {
+                        refundMutation.mutate({ id: viewContract.id, amount });
+                      }
+                    }}
+                  >
+                    {ar ? "رد المبلغ المحصل" : "Refund collected"}
+                  </Button>
+                )}
+                {viewContract.status === "active" && (
+                  <Button
+                    variant="destructive"
+                    disabled={cancelMutation.isPending}
+                    onClick={() => {
+                      if (window.confirm(ar ? "إلغاء العقد؟ ستتحرر الفدادين المحجوزة." : "Cancel contract? Booked feddans will be released.")) {
+                        cancelMutation.mutate(viewContract.id);
+                      }
+                    }}
+                  >
+                    {ar ? "إلغاء العقد" : "Cancel contract"}
+                  </Button>
+                )}
                 <Button variant="outline" onClick={() => handlePrint()}>
                   <Printer className="h-4 w-4 me-2" /> {ar ? "طباعة العقد" : "Print Contract"}
                 </Button>
@@ -1044,7 +1215,9 @@ const AgriInvestment: React.FC<AgriInvestmentProps> = ({ mode = "overview" }) =>
                     <div>{ar ? "إجمالي المحاصيل" : "Crops total"}: <b>{fmt(viewContract.crops_total)}</b></div>
                     <div>{ar ? "إجمالي الخدمات الثانوية" : "Secondary services total"}: <b>{fmt(viewContract.services_total)}</b></div>
                     <div>{ar ? "إجمالي العقد" : "Contract total"}: <b>{fmt(viewContract.grand_total)}</b></div>
-                    <div>{ar ? "المدفوع" : "Paid"}: <b>{fmt(viewContract.paid_amount)}</b> — {ar ? "المتبقي" : "Remaining"}: <b>{fmt(viewContract.remaining_amount)}</b></div>
+                    <div>{ar ? "الدفعة الأولى" : "Initial payment"}: <b>{fmt(viewContract.initial_payment_amount)}</b></div>
+                    <div>{ar ? "المبالغ المستردة" : "Refunded"}: <b>{fmt(viewContract.refunded_amount)}</b></div>
+                    <div>{ar ? "المدفوع" : "Paid"}: <b>{fmt(viewContract.net_paid_amount ?? viewContract.paid_amount)}</b> — {ar ? "المتبقي" : "Remaining"}: <b>{fmt(viewContract.remaining_amount)}</b></div>
                   </div>
 
                   {viewContract.services.length > 0 && (
