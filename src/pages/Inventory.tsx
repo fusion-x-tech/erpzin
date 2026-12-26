@@ -891,15 +891,15 @@ const Inventory: React.FC = () => {
         description: formData.description || '',
         category_id: formData.categoryId ? parseInt(formData.categoryId) : null,
         branch_id: productBranchId,
-        sku: formData.sku,
-        barcode: formData.barcode || null,
-        main_unit_id: formData.main_unit_id ? parseInt(formData.main_unit_id) : null,
-        reorder_level: formData.product_type === 'material'
+        sku: isAgriBusiness ? (formData.sku || `CROP-${Date.now()}`) : formData.sku,
+        barcode: isAgriBusiness ? null : formData.barcode || null,
+        main_unit_id: isAgriBusiness ? null : formData.main_unit_id ? parseInt(formData.main_unit_id) : null,
+        reorder_level: isAgriBusiness ? 0 : formData.product_type === 'material'
           ? Number(formData.reorderPoint) || 0
           : Number(formData.reorderPoint) || 5,
-        cost: formData.cost || 0,
-        price: formData.price || 0,
-        product_type: formData.product_type,
+        cost: isAgriBusiness ? 0 : formData.cost || 0,
+        price: isAgriBusiness ? 0 : formData.price || 0,
+        product_type: isAgriBusiness ? 'good' : formData.product_type,
         package_size: formData.product_type === 'material' ? formData.package_size : null,
         package_unit: formData.product_type === 'material' ? formData.package_unit || null : null,
         package_cost: formData.product_type === 'material' ? formData.package_cost : null,
@@ -908,7 +908,7 @@ const Inventory: React.FC = () => {
         conversion_factor: Number(formData.conversion_factor) || 1,
         tracking: formData.tracking,
         dimensions: formData.dimensions,
-        prices: formData.priceTiers.map((tier) => ({
+        prices: isAgriBusiness ? [] : formData.priceTiers.map((tier) => ({
           price_type: tier.price_type,
           min_quantity: Number(tier.min_quantity) || 1,
           price: Number(tier.price) || 0,
@@ -917,14 +917,14 @@ const Inventory: React.FC = () => {
         branch_prices: Object.entries(formData.branchPrices || {})
           .filter(([branchId]) => Number.isSafeInteger(Number(branchId)) && Number(branchId) > 0)
           .map(([branchId, price]) => ({ branch_id: Number(branchId), price: Number(price) || 0 })),
-        stock: totalStock, // ✅ دايماً مجموع المخازن
+        stock: isAgriBusiness ? 0 : totalStock,
         active: formData.status === 'active',
-        has_variants: formData.product_type === 'material' ? false : formData.hasVariants || false,
+        has_variants: isAgriBusiness ? false : formData.product_type === 'material' ? false : formData.hasVariants || false,
         branch_ids: formData.branchIds?.length
           ? formData.branchIds.map((id) => parseInt(id))
           : [],
-        warehouse_ids: JSON.stringify(selectedWarehouseIds),
-        warehouse_stocks: JSON.stringify(warehouseStocksPayload),
+        warehouse_ids: isAgriBusiness ? '[]' : JSON.stringify(selectedWarehouseIds),
+        warehouse_stocks: isAgriBusiness ? '{}' : JSON.stringify(warehouseStocksPayload),
         valuation_method: formData.valuationMethod || 'fifo',
 
         units: [],
