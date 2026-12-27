@@ -13,16 +13,16 @@ export default defineConfig(({ mode }) => {
     server: {
       host: "0.0.0.0",
       port: 7750,
+      strictPort: true,
 
       allowedHosts: [
-        "acsa.professionalacademyedu.com",
+        "asca.professionalacademyedu.com",
+        ".professionalacademyedu.com",
         "fusionerp.systems",
         ".fusionerp.systems",
         "localhost",
         "127.0.0.1",
         "192.168.0.132",
-        ".professionalacademyedu.com",
-        "fusionerp.systems"
       ],
 
       proxy: {
@@ -70,19 +70,7 @@ export default defineConfig(({ mode }) => {
     preview: {
       host: "0.0.0.0",
       port: 7750,
-
-      allowedHosts: [
-        "fusionerp.systems",
-        ".fusionerp.systems",
-        "professionalacademyedu.com",
-        "test.injazyemen.cloud",
-        "localhost",
-        "127.0.0.1",
-        ".professionalacademyedu.com",
-        "injazyemen.cloud",
-        ".injazyemen.cloud",
-        "fusionerp.systems"
-      ],
+      strictPort: true,
     },
 
     plugins: [
