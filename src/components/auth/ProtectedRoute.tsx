@@ -78,6 +78,7 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children }) => {
     '/hr': ['hr.view'], '/crm': ['crm.view'], '/reports': ['reports.view'], '/employee-financial-reports': ['employee_financial_reports.view', 'reports.view', 'hr.view'], '/inventory-transfer-requests': ['inventory.transfer_requests.view'],
     '/projects': ['projects.view'], '/manufacturing': ['manufacturing.view'], '/manufacturing/setup': ['manufacturing.view'],
     '/access-control': ['access_control.view'], '/ai-assistant': ['ai_assistant.view'],
+    '/agri-investment': ['agri_investment.view'], '/agri-investment/contracts': ['agri_investment.view'], '/agri-investment/locations': ['agri_investment.view'],
   };
   const permissionKeys = pagePermission[location.pathname] || [];
   const moduleForPath: Record<string, string> = {

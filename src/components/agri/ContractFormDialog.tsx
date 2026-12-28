@@ -147,7 +147,7 @@ export default function ContractFormDialog({ onClose, onCreated, onOpenSettings,
         },
         onSuccess: (contract) => {
             toast.success("تم إنشاء العقد");
-            ["agri-contracts", "agri-locations"].forEach((k) => queryClient.invalidateQueries({ queryKey: [k] }));
+            ["agri-contracts", "agri-locations", "agri-summary", "agri-report"].forEach((k) => queryClient.invalidateQueries({ queryKey: [k] }));
             onCreated(contract);
         },
         onError: (e) => toast.error(apiErrorMessage(e, "تعذر إنشاء العقد")),

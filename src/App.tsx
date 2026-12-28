@@ -1,3 +1,5 @@
+import { lazy, Suspense } from "react";
+import { Loader2 } from "lucide-react";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -10,44 +12,47 @@ import { AppProvider } from "@/contexts/AppContext";
 import { RegionalSettingsProvider } from "@/contexts/RegionalSettingsContext";
 import ProtectedRoute from "@/components/auth/ProtectedRoute";
 import Auth from "./pages/Auth";
-import Dashboard from "./pages/Dashboard";
-import Inventory from "./pages/Inventory";
-import Purchasing from "./pages/Purchasing";
-import Sales from "./pages/Sales";
+import RepresentativeLogin from "./pages/RepresentativeLogin";
+// نقطة البيع بتشتغل بدون نت، فلازم تفضل محمّلة مع البرنامج
 import POS from "./pages/POS";
 import POSRetrun from "./pages/POSRetrun";
-import InventoryTransferRequests from "./pages/InventoryTransferRequests";
-import Finance from "./pages/Finance";
-import HR from "./pages/HR";
-import CRM from "./pages/CRM";
-import Reports from "./pages/Reports";
-import UnifiedFinancialReports from "./pages/UnifiedFinancialReports";
-import EmployeeFinancialReports from "./pages/EmployeeFinancialReports";
-import Settings from "./pages/Settings";
-import Industries from "./pages/Industries";
-import Manufacturing from "./pages/Manufacturing";
-import ManufacturingSetup from "./pages/ManufacturingSetup";
-import ProductLedger from "./pages/ProductLedger";
-import WarehouseReports from "./pages/WarehouseReports";
-import RepresentativeDashboard from "./pages/RepresentativeDashboard";
-import RepresentativeLogin from "./pages/RepresentativeLogin";
-import Projects from "./pages/Projects";
-import AgriInvestment from "./pages/AgriInvestment";
-import Workflow from "./pages/Workflow";
 import NotFound from "./pages/NotFound";
-import AIAssistant from "./pages/AIAssistant";
-import SuperAdmin from "./pages/SuperAdmin";
-import WhatsApp from "./pages/WhatsApp";
-import GoogleIntegrations from "./pages/GoogleIntegrations";
-import Calendar from "./pages/Calendar";
-import Tasks from "./pages/Tasks";
-import AccessControl from "./pages/AccessControl";
-import MyAccess from "./pages/MyAccess";
-import AutomotiveService from "./pages/AutomotiveService";
 import { CustomerPortal, TechnicianPortal } from "./pages/AutomotivePortals";
 import { About, Contact, Home as MarketingHome, Pricing, Services, Signup } from "./pages/MarketingPages";
 import { BlogArticlePage, BlogIndex } from "./pages/MarketingBlog";
 import { Privacy, Terms, CookiesPolicy } from "./pages/LegalPages";
+
+// صفحات النظام بتتحمل عند الحاجة بدل ملف واحد كبير
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+const Inventory = lazy(() => import("./pages/Inventory"));
+const Purchasing = lazy(() => import("./pages/Purchasing"));
+const Sales = lazy(() => import("./pages/Sales"));
+const InventoryTransferRequests = lazy(() => import("./pages/InventoryTransferRequests"));
+const Finance = lazy(() => import("./pages/Finance"));
+const HR = lazy(() => import("./pages/HR"));
+const CRM = lazy(() => import("./pages/CRM"));
+const Reports = lazy(() => import("./pages/Reports"));
+const UnifiedFinancialReports = lazy(() => import("./pages/UnifiedFinancialReports"));
+const EmployeeFinancialReports = lazy(() => import("./pages/EmployeeFinancialReports"));
+const Settings = lazy(() => import("./pages/Settings"));
+const Industries = lazy(() => import("./pages/Industries"));
+const Manufacturing = lazy(() => import("./pages/Manufacturing"));
+const ManufacturingSetup = lazy(() => import("./pages/ManufacturingSetup"));
+const ProductLedger = lazy(() => import("./pages/ProductLedger"));
+const WarehouseReports = lazy(() => import("./pages/WarehouseReports"));
+const RepresentativeDashboard = lazy(() => import("./pages/RepresentativeDashboard"));
+const Projects = lazy(() => import("./pages/Projects"));
+const AgriInvestment = lazy(() => import("./pages/AgriInvestment"));
+const Workflow = lazy(() => import("./pages/Workflow"));
+const AIAssistant = lazy(() => import("./pages/AIAssistant"));
+const SuperAdmin = lazy(() => import("./pages/SuperAdmin"));
+const WhatsApp = lazy(() => import("./pages/WhatsApp"));
+const GoogleIntegrations = lazy(() => import("./pages/GoogleIntegrations"));
+const Calendar = lazy(() => import("./pages/Calendar"));
+const Tasks = lazy(() => import("./pages/Tasks"));
+const AccessControl = lazy(() => import("./pages/AccessControl"));
+const MyAccess = lazy(() => import("./pages/MyAccess"));
+const AutomotiveService = lazy(() => import("./pages/AutomotiveService"));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -70,6 +75,7 @@ const App = () => (
               <Sonner />
             <BrowserRouter>
               <PrintAuditTracker />
+              <Suspense fallback={<div className="grid min-h-screen place-items-center"><Loader2 aria-label="جاري التحميل" className="h-8 w-8 animate-spin text-primary" /></div>}>
               <Routes>
                 {/* Public marketing and trial onboarding */}
                 <Route path="/marketing" element={<MarketingHome />} />
@@ -133,6 +139,7 @@ const App = () => (
                 {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
                 <Route path="*" element={<NotFound />} />
               </Routes>
+              </Suspense>
             </BrowserRouter>
           </TooltipProvider>
         </AppProvider>

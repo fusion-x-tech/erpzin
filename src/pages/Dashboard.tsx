@@ -55,6 +55,7 @@ const Dashboard: React.FC = () => {
     hr: ['hr.view'], crm: ['crm.view'], reports: ['reports.view'], 'unified-financial-reports': ['reports.view'],
     'employee-financial-reports': ['employee_financial_reports.view', 'reports.view', 'hr.view'], projects: ['projects.view'], manufacturing: ['manufacturing.view'],
     'access-control': ['access_control.view'], aiAssistant: ['ai_assistant.view'],
+    'agri-investment': ['agri_investment.view'], 'agri-contracts': ['agri_investment.view'], 'agri-locations': ['agri_investment.view'],
   };
   const rolePages = getAllowedPages(user?.role as UserRole | undefined);
   const permissionPages = PAGES.filter((page) => {

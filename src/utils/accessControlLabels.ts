@@ -48,6 +48,21 @@ const MODULE_LABELS: Record<string, string> = {
   suppliers: 'الموردون',
   invoices: 'الفواتير',
   payments: 'المدفوعات',
+  agri_investment: 'الاستثمار الزراعي',
+  treasury: 'الخزن',
+  bank: 'البنوك',
+  currency: 'العملات',
+  tax: 'الضرائب',
+  tasks: 'المهام',
+  google_calendar: 'تقويم جوجل',
+  integrations: 'الربط الخارجي',
+  industries: 'الصناعات',
+  product_ledger: 'كارت الصنف',
+  representative: 'المناديب',
+  recipe_production: 'التركيبات والإنتاج',
+  employee_financial_reports: 'التقارير المالية للموظفين',
+  sales_representative_reports: 'تقارير المناديب',
+  purchases_invoices: 'فواتير المشتريات',
 };
 
 const ACTION_LABELS: Record<string, string> = {
@@ -152,6 +167,16 @@ const translatePermissionName = (name: string) => {
   return translateWords(name);
 };
 
+const KEY_LABELS: Record<string, string> = {
+  'agri_investment.view': 'عرض الاستثمار الزراعي',
+  'agri_investment.create': 'إنشاء العقود والأراضي',
+  'agri_investment.update': 'تعديل الأراضي والخدمات',
+  'agri_investment.delete': 'إلغاء العقود وحذف الأراضي',
+  'agri_investment.collect': 'تحصيل الأقساط',
+  'agri_investment.refund': 'استرجاع المبالغ للعملاء',
+  all_branch: 'الوصول لكل الفروع',
+};
+
 /** Uses the backend Arabic name first, then translates legacy English permission names or keys. */
 export const permissionLabel = (permission: {
   key?: string;
@@ -162,6 +187,8 @@ export const permissionLabel = (permission: {
   if (permission.name_ar) return permission.name_ar;
   const source = permission.name || permission.key || permission.slug || '';
   if (!source) return 'صلاحية';
+  const known = KEY_LABELS[permissionKey(permission)];
+  if (known) return known;
   if (permissionKey(permission) === 'purchases-invoices.update') return 'تعديل فواتير المشتريات المرحّلة';
   return translatePermissionName(source);
 };

@@ -199,6 +199,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeItem = 'dashboard', onNavigate,
     purchasing: ['purchasing.view'], finance: ['finance.view', 'currency.view', 'tax.view', 'treasury.view', 'bank.view'], hr: ['hr.view'], crm: ['crm.view'],
     reports: ['reports.view'], 'unified-financial-reports': ['reports.view'], 'employee-financial-reports': ['employee_financial_reports.view', 'reports.view', 'hr.view'], projects: ['projects.view'], manufacturing: ['manufacturing.view'],
     'access-control': ['access_control.view'], aiAssistant: ['ai_assistant.view'],
+    'agri-investment': ['agri_investment.view'], 'agri-contracts': ['agri_investment.view'], 'agri-locations': ['agri_investment.view'],
   };
   const permissionEnabled = (pageId: string) => {
     if (user?.super_admin || user?.role?.toLowerCase() === 'admin' || permissionsLoading || permissions.length === 0) return true;

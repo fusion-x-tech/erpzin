@@ -117,14 +117,26 @@ export function buildRows(
     12 / FREQUENCY_LABELS[p.frequency].periods;
 
   const first = firstDueOf(p, start);
-  const base = Math.floor(rest / count);
+  return splitRows(rest, count, first, step);
+}
+
+/** تقسيم متساوي بالقرش وآخر قسط ياخد الفرق، نفس حساب السيرفر */
+export function splitRows(
+  totalCents: number,
+  count: number,
+  first: string,
+  step: number
+): Row[] {
+  if (count < 1 || totalCents < count || !first) return [];
+
+  const base = Math.floor(totalCents / count);
 
   return Array.from({ length: count }, (_, i) => ({
     due_date: addMonths(first, i * step),
     amount: String(
       (
         i === count - 1
-          ? rest - base * (count - 1)
+          ? totalCents - base * (count - 1)
           : base
       ) / 100
     ),

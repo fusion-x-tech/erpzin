@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useReactToPrint } from "react-to-print";
+import { useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Check, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -9,17 +8,18 @@ import { apiErrorMessage } from "@/services/AgriService";
 import PaymentMethodFields from "./PaymentMethodFields";
 import Receipt, { type ReceiptData } from "./Receipt";
 import SeasonStrip, { isLate } from "./SeasonStrip";
+import { downPayments, paymentReceipt } from "./useVoucherPrint";
+import { useAgriCan } from "./usePermission";
 import { Chip, Field, inputClass, primaryClass, Segmented } from "./shared";
 import { collectInstallment, emptyPayment, fmt, METHODS, num, paymentError, today, type Method } from "@/services/agriPayments";
 
 const STATUS: Record<string, string> = { paid: "مدفوع", partial: "جزئي", pending: "مستحق", cancelled: "ملغي" };
 
-function CollectForm({ contract, row, number, onDone }: { contract: any; row: any; number: number; onDone: (c: any) => void }) {
+function CollectForm({ contract, row, number, onDone }: { contract: any; row: any; number: number; onDone: (c: any, collected: boolean) => void }) {
     const [amount, setAmount] = useState(String(row.remaining));
     const [payment, setPayment] = useState(emptyPayment);
     const [promised, setPromised] = useState("");
     const [notes, setNotes] = useState("");
-    const queryClient = useQueryClient();
     const deferred = payment.method === "deferred";
     const value = deferred ? 0 : num(amount);
     const half = Math.round(num(row.remaining) * 50) / 100;
@@ -33,9 +33,7 @@ function CollectForm({ contract, row, number, onDone }: { contract: any; row: an
             });
         },
         onSuccess: (c: any) => {
-            toast.success(deferred ? "تم تأجيل القسط" : "تم تسجيل التحصيل");
-            queryClient.invalidateQueries({ queryKey: ["agri-contracts"] });
-            onDone(c);
+            onDone(c, !deferred);
         },
         onError: (e) => toast.error(apiErrorMessage(e, "تعذر تسجيل العملية")),
     });
@@ -63,7 +61,7 @@ function CollectForm({ contract, row, number, onDone }: { contract: any; row: an
             <div className="min-w-0 space-y-4">
                 {!deferred && (
                     <Field label="المبلغ المحصل">
-                        <Input type="number" min={0} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className="h-14 rounded-xl text-3xl font-black tabular-nums" />
+                        <Input type="number" min={0} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className="h-14 rounded-xl !text-3xl font-black tabular-nums" />
                         <div className="flex gap-2">
                             <Chip active={value === num(row.remaining)} onClick={() => setAmount(String(row.remaining))}>كل المتبقي</Chip>
                             <Chip active={value === half} onClick={() => setAmount(String(half))}>النصف</Chip>
@@ -89,28 +87,38 @@ function CollectForm({ contract, row, number, onDone }: { contract: any; row: an
     );
 }
 
-export default function PaymentsPanel({ contract, onChange, focus }: { contract: any; onChange: (c: any) => void; focus?: number | null }) {
+export default function PaymentsPanel({ contract, onChange, focus, onPrint, onVoucher }: {
+    contract: any; onChange: (c: any) => void; focus?: number | null; onPrint: (data: ReceiptData) => void;
+    /** سند جديد لسه متسجل دلوقتي */
+    onVoucher: (data: ReceiptData) => void;
+}) {
+    const can = useAgriCan();
+    // عقد بيتقفل بالاسترجاع: التحصيل موقوف عليه
+    const collectable = contract.status === "active" && !contract.refund_plan?.closes_contract && can("collect");
     const typeOf = (r: any) => r.type ?? "crops";
     const focused = contract.installments.find((r: any) => r.id === focus);
     const [tab, setTab] = useState<"crops" | "services">(focused ? typeOf(focused) : "crops");
-    const [open, setOpen] = useState<number | null>(focused && contract.status === "active" ? focused.id : null);
+    const [open, setOpen] = useState<number | null>(focused && collectable ? focused.id : null);
     const rows: any[] = contract.installments.filter((i: any) => typeOf(i) === tab);
     const hasServicesPlan = contract.installments.some((i: any) => i.type === "services") || num(contract.services_down_amount) > 0;
 
-    // إعادة طباعة إيصال دفعة قديمة
-    const printRef = useRef<HTMLDivElement>(null);
-    const [printing, setPrinting] = useState<ReceiptData | null>(null);
-    const print = useReactToPrint({ contentRef: printRef, onAfterPrint: () => setPrinting(null) });
-    useEffect(() => { if (printing) print(); }, [printing]);
+    const downs = downPayments(contract);
+    const finish = (fresh: any, row: any, number: number, collected: boolean) => {
+        setOpen(null);
+        if (!collected) {
+            toast.success("تم تأجيل القسط");
+        } else {
+            // الدفعة الجديدة هي الوحيدة اللي ماكانتش موجودة قبل التحصيل
+            const known = new Set((row.payments ?? []).map((p: any) => p.id));
+            const freshRow = fresh.installments.find((r: any) => r.id === row.id);
+            const payment = freshRow?.payments?.find((p: any) => !known.has(p.id));
+            toast.success("تم تسجيل التحصيل");
+            if (payment) onVoucher(paymentReceipt(fresh, freshRow, payment, number));
+        }
+        onChange(fresh);
+    };
     const rowRefs = useRef<Record<number, HTMLLIElement | null>>({});
     useEffect(() => { if (open) rowRefs.current[open]?.scrollIntoView({ block: "nearest" }); }, [open]);
-
-    const receiptFor = (p: any, number: number): ReceiptData => ({
-        title: "إيصال تحصيل", customer: contract.customer?.name, contract: contract.contract_number, amount: num(p.amount), date: p.paid_at,
-        lines: [["القسط", `رقم ${number}`], ["طريقة الدفع", METHODS[p.payment_method as Method]], ["رقم الإيصال", p.receipt_number],
-        ...(p.reference ? [["المرجع", p.reference] as [string, string]] : []),
-        ...(p.cheque_number ? [["شيك رقم", p.cheque_number] as [string, string], ["البنك", p.bank_name] as [string, string]] : [])],
-    });
 
     return (
         <section className="space-y-4">
@@ -120,11 +128,22 @@ export default function PaymentsPanel({ contract, onChange, focus }: { contract:
             )}
             {rows.length > 0 && (
                 <div className="space-y-1">
-                    <SeasonStrip tall rows={rows} active={open} onPick={(r) => setOpen(contract.status === "active" && num(r.remaining) > 0.005 ? r.id : null)} />
+                    <SeasonStrip tall rows={rows} active={open} onPick={(r) => setOpen(collectable && num(r.remaining) > 0.005 ? r.id : null)} />
                     <p className="flex justify-between text-xs tabular-nums text-muted-foreground"><span>{rows[0]?.due_date}</span><span>اضغط على أي قسط علشان تحصله</span><span>{rows[rows.length - 1]?.due_date}</span></p>
                 </div>
             )}
             {rows.length === 0 && <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">لا توجد أقساط في الخطة دي.</p>}
+
+            {downs.filter((d) => d.key === tab).map((d) => (
+                <div key={d.key} className="flex items-center gap-3 rounded-xl border border-[#2F7D4F]/30 bg-[#F0F7F2] p-3 dark:bg-emerald-950/30">
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#2F7D4F] text-white"><Check className="h-4 w-4" /></span>
+                    <div className="min-w-0 flex-1">
+                        <p className="font-bold tabular-nums">{fmt(d.amount)}</p>
+                        <p className="text-xs text-muted-foreground">{d.label}، {METHODS[d.info?.method as Method] ?? "كاش"}، إيصال {d.info?.receipt_number ?? "—"}</p>
+                    </div>
+                    <Button variant="ghost" className="h-10 gap-1.5 px-3 text-xs" onClick={() => onPrint(d.receipt)}><Printer className="h-4 w-4" />طباعة</Button>
+                </div>
+            ))}
 
             <ol className="space-y-2">
                 {rows.map((r, index) => {
@@ -140,7 +159,7 @@ export default function PaymentsPanel({ contract, onChange, focus }: { contract:
                                     <p className={`text-xs ${late ? "font-bold text-[#B4432E]" : "text-muted-foreground"}`}>{late ? "متأخر، كان يستحق" : "يستحق"} {r.due_date}{r.promised_at ? `، موعد السداد ${r.promised_at.slice(0, 10)}` : ""}</p>
                                     {r.note && <p className="text-xs text-muted-foreground">{r.note}</p>}
                                 </div>
-                                {contract.status === "active" && r.remaining > 0.005
+                                {collectable && r.remaining > 0.005
                                     ? <Button size="sm" variant={active ? "outline" : "default"} className={active ? "rounded-lg" : primaryClass} aria-expanded={active} onClick={() => setOpen(active ? null : r.id)}>{active ? "إغلاق" : "تحصيل"}</Button>
                                     : <span className="text-xs font-bold text-muted-foreground">{STATUS[r.status] ?? r.status}</span>}
                             </div>
@@ -150,15 +169,14 @@ export default function PaymentsPanel({ contract, onChange, focus }: { contract:
                                         <b className="text-foreground">{fmt(p.amount)}</b> {METHODS[p.payment_method as Method] ?? "—"}، {p.paid_at}، إيصال {p.receipt_number ?? "—"}
                                         {p.reference ? `، مرجع ${p.reference}` : ""}{p.cheque_number ? `، شيك ${p.cheque_number} (${p.bank_name})` : ""}
                                     </span>
-                                    <Button size="icon" variant="ghost" className="h-8 w-8" aria-label="طباعة الإيصال" onClick={() => setPrinting(receiptFor(p, index + 1))}><Printer className="h-3.5 w-3.5" /></Button>
+                                    <Button variant="ghost" className="h-10 gap-1.5 px-3 text-xs" onClick={() => onPrint(paymentReceipt(contract, r, p, index + 1))}><Printer className="h-4 w-4" />طباعة</Button>
                                 </div>
                             ))}
-                            {active && <CollectForm key={`${r.id}-${r.remaining}`} contract={contract} row={r} number={index + 1} onDone={(c) => { setOpen(null); onChange(c); }} />}
+                            {active && <CollectForm key={`${r.id}-${r.remaining}`} contract={contract} row={r} number={index + 1} onDone={(c, collected) => finish(c, r, index + 1, collected)} />}
                         </li>
                     );
                 })}
             </ol>
-            <div className="hidden"><div ref={printRef} className="mx-auto max-w-sm p-4">{printing && <Receipt data={printing} />}</div></div>
         </section>
     );
 }

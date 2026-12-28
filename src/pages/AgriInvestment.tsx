@@ -1,7 +1,7 @@
 
-import React, { useMemo, useState } from "react";
+import React, { lazy, Suspense, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ArrowUpLeft,
@@ -20,25 +20,30 @@ import {
   X,
   TrendingUp,
   CircleDollarSign,
+  Undo2,
 } from "lucide-react";
 
 import MainLayout from "@/components/layout/MainLayout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { agriService } from "@/services/AgriService";
-import ContractFormDialog from "@/components/agri/ContractFormDialog";
-import ContractDetailsDialog from "@/components/agri/ContractDetailsDialog";
-import SettingsDialog from "@/components/agri/SettingsDialog";
+import { useDebounce } from "@/hooks/use-debounce";
+import { agriService, type AgriAgendaRow } from "@/services/AgriService";
+import { useAgriCan } from "@/components/agri/usePermission";
+import type { ContractTab } from "@/components/agri/ContractDetailsDialog";
 import LandMap, { type Parcel } from "@/components/agri/LandMap";
-import SeasonStrip, {
-  dueDate,
-  isLate,
-} from "@/components/agri/SeasonStrip";
+import SeasonStrip, { isLate } from "@/components/agri/SeasonStrip";
 import { Empty, Segmented } from "@/components/agri/shared";
 import { fmt, num, today } from "@/services/agriPayments";
 
+const ContractFormDialog = lazy(() => import("@/components/agri/ContractFormDialog"));
+const ContractDetailsDialog = lazy(() => import("@/components/agri/ContractDetailsDialog"));
+const SettingsDialog = lazy(() => import("@/components/agri/SettingsDialog"));
+
+const PER_PAGE = 20;
+
 type Mode = "overview" | "contracts" | "locations";
-type Status = "all" | "active" | "cancelled";
+type Status = "all" | "active" | "refunding" | "cancelled";
+type Agenda = "overdue" | "soon" | "refunds_due";
 
 const TITLES: Record<Mode, string> = {
   overview: "الاستثمار الزراعي",
@@ -59,7 +64,7 @@ const when = (d: number) =>
 const money = (value: unknown) => fmt(value);
 
 const cardClass =
-  "rounded-2xl border border-slate-200/80 bg-white shadow-sm transition-all duration-200";
+  "rounded-2xl border border-slate-200/80 bg-white shadow-sm transition-colors duration-200";
 
 const primaryButton =
   "bg-[#174C3C] text-white hover:bg-[#103B2F] shadow-sm";
@@ -148,7 +153,7 @@ function MetricCard({
 
   return (
     <article
-      className={`group rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md sm:p-5 ${tones[tone].border}`}
+      className={`group rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition-[border-color,box-shadow] duration-200 hover:shadow-md sm:p-5 ${tones[tone].border}`}
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
@@ -271,7 +276,7 @@ function LandCard({ land }: { land: any }) {
             aria-valuemax={100}
           >
             <div
-              className="h-full rounded-full bg-[#2F7D4F] transition-all"
+              className="h-full rounded-full bg-[#2F7D4F] transition-[width]"
               style={{ width: `${percentage}%` }}
             />
           </div>
@@ -352,81 +357,60 @@ export default function AgriInvestment({
   const [status, setStatus] = useState<Status>("all");
   const [showForm, setShowForm] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [page, setPage] = useState(1);
   const [viewed, setViewed] = useState<{
-    contract: any;
+    id: number;
     focus?: number;
+    tab?: ContractTab;
   } | null>(null);
-  const [late, setLate] = useState(true);
+  const [picked, setPicked] = useState<Agenda | null>(null);
+  const can = useAgriCan();
+  const query = useDebounce(search.trim(), 300);
 
   const locationsQ = useQuery({
     queryKey: ["agri-locations"],
     queryFn: () => agriService.getLocations(),
+    enabled: mode !== "contracts",
   });
 
   const contractsQ = useQuery({
-    queryKey: ["agri-contracts", search, status],
+    queryKey: ["agri-contracts", query, status, page],
     queryFn: () =>
       agriService.getContracts({
-        per_page: 100,
-        ...(search ? { search } : {}),
+        view: "list",
+        per_page: PER_PAGE,
+        page,
+        ...(query ? { search: query } : {}),
         ...(status !== "all" ? { status } : {}),
-      } as any),
+      }),
+    enabled: mode === "contracts",
+    placeholderData: keepPreviousData,
   });
 
-  const agendaQ = useQuery({
-    queryKey: ["agri-contracts", "agenda"],
-    queryFn: () =>
-      agriService.getContracts({
-        per_page: 100,
-        status: "active",
-      } as any),
+  const summaryQ = useQuery({
+    queryKey: ["agri-summary"],
+    queryFn: () => agriService.getSummary(),
+    enabled: mode === "overview",
   });
 
   const locations: any[] = locationsQ.data ?? [];
   const contracts: any[] = contractsQ.data?.data ?? [];
-  const active: any[] = agendaQ.data?.data ?? [];
+  const pagination = contractsQ.data?.pagination;
+  const summary = summaryQ.data;
 
-  const partial =
-    ((agendaQ.data as any)?.pagination?.last_page ?? 1) > 1;
-
-  const due = useMemo(
-    () =>
-      active
-        .flatMap((c) =>
-          (c.installments ?? [])
-            .filter(
-              (r: any) =>
-                num(r.remaining) > 0.005 &&
-                r.status !== "cancelled"
-            )
-            .map((r: any) => ({
-              c,
-              r,
-              days: daysFromToday(dueDate(r)),
-            }))
-        )
-        .sort((a, b) => a.days - b.days),
-    [active]
-  );
-
-  const overdue = due.filter((d) => d.days < 0);
-  const soon = due.filter((d) => d.days >= 0 && d.days <= 30);
-
-  const agenda = late && overdue.length > 0 ? overdue : soon;
-
-  const total = (list: typeof due) =>
-    list.reduce((sum, item) => sum + num(item.r.remaining), 0);
+  // نفتح على الأهم: المتأخر لو موجود، وبعده القريب
+  const tab: Agenda = picked ?? (summary?.overdue.count ? "overdue" : "soon");
+  const agenda: AgriAgendaRow[] = summary?.[tab].items ?? [];
 
   const sum = (key: string) =>
     locations.reduce((s, l) => s + num(l[key]), 0);
 
-  const activeCount =
-    (agendaQ.data as any)?.pagination?.total ?? active.length;
-
-  const outstanding = total(due);
-
-  const loading =
-    locationsQ.isLoading || agendaQ.isLoading;
+  const agendaTabs: { key: Agenda; label: string; icon: React.ElementType; on: string; text: string }[] = [
+    { key: "overdue", label: "أقساط متأخرة", icon: AlertTriangle, on: "border-red-200 bg-red-50 ring-1 ring-red-100", text: "text-red-600" },
+    { key: "soon", label: "خلال 30 يوم", icon: CalendarDays, on: "border-blue-200 bg-blue-50 ring-1 ring-blue-100", text: "text-blue-700" },
+    { key: "refunds_due", label: "استرجاع للعملاء", icon: Undo2, on: "border-[#E9C9BF] bg-[#FBF1EE] ring-1 ring-[#F3DDD5]", text: "text-[#9A3B26]" },
+  ];
+  const agendaTone = agendaTabs.find((t) => t.key === tab)!;
 
   return (
     <MainLayout>
@@ -465,7 +449,7 @@ export default function AgriInvestment({
                 </Button>
               )}
 
-              {mode !== "locations" && (
+              {mode !== "locations" && can("create") && (
                 <Button
                   className={`h-11 flex-1 rounded-xl px-5 sm:flex-none ${primaryButton}`}
                   onClick={() => setShowForm(true)}
@@ -480,7 +464,7 @@ export default function AgriInvestment({
           {/* Errors */}
           {(locationsQ.isError ||
             contractsQ.isError ||
-            agendaQ.isError) && (
+            summaryQ.isError) && (
               <div
                 role="alert"
                 className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-200 bg-red-50 p-4"
@@ -495,9 +479,9 @@ export default function AgriInvestment({
                   variant="outline"
                   className="rounded-lg border-red-200 bg-white"
                   onClick={() => {
-                    locationsQ.refetch();
-                    contractsQ.refetch();
-                    agendaQ.refetch();
+                    [locationsQ, contractsQ, summaryQ]
+                      .filter((q) => q.isError)
+                      .forEach((q) => q.refetch());
                   }}
                 >
                   إعادة المحاولة
@@ -520,7 +504,7 @@ export default function AgriInvestment({
                       لوحة إدارة الاستثمار الزراعي
                     </div>
 
-                    <h2 className="text-2xl font-black leading-relaxed sm:text-3xl">
+                    <h2 className="text-2xl font-black leading-relaxed !text-white sm:text-3xl">
                       إدارة أراضيك وعقودك
                       <br />
                       <span className="text-[#E5B64D]">
@@ -581,20 +565,20 @@ export default function AgriInvestment({
 
                 <MetricCard
                   title="العقود النشطة"
-                  value={String(activeCount)}
+                  value={String(summary?.active_contracts ?? 0)}
                   description="العقود الجاري تنفيذها"
                   icon={FileText}
                   tone="purple"
-                  loading={agendaQ.isLoading}
+                  loading={summaryQ.isLoading}
                 />
 
                 <MetricCard
                   title="مبالغ مستحقة"
-                  value={money(outstanding)}
+                  value={money(summary?.outstanding.amount)}
                   description="إجمالي الأقساط المتبقية"
                   icon={CircleDollarSign}
                   tone="orange"
-                  loading={agendaQ.isLoading}
+                  loading={summaryQ.isLoading}
                 />
               </section>
 
@@ -617,153 +601,88 @@ export default function AgriInvestment({
                       </div>
                     </div>
 
-                    <span className="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-600">
-                      {due.length} قسط متبقٍ
+                    <span className="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-bold tabular-nums text-slate-600">
+                      {summary?.outstanding.count ?? 0} قسط متبقٍ
                     </span>
                   </div>
 
-                  <div className="mt-5 grid grid-cols-2 gap-3">
-                    <button
-                      type="button"
-                      aria-pressed={late}
-                      onClick={() => setLate(true)}
-                      className={`rounded-2xl border p-4 text-start transition-all ${late
-                          ? "border-red-200 bg-red-50 ring-1 ring-red-100"
-                          : "border-slate-200 bg-white hover:bg-slate-50"
-                        }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-slate-600 sm:text-sm">
-                          أقساط متأخرة
+                  <div className="mt-5 grid gap-3 sm:grid-cols-3">
+                    {agendaTabs.map(({ key, label, icon: Icon, on, text }) => (
+                      <button
+                        key={key}
+                        type="button"
+                        aria-pressed={tab === key}
+                        onClick={() => setPicked(key)}
+                        className={`rounded-2xl border p-4 text-start transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5B64D] ${tab === key ? on : "border-slate-200 bg-white hover:bg-slate-50"}`}
+                      >
+                        <span className="flex items-center justify-between gap-2 text-xs font-bold text-slate-600 sm:text-sm">
+                          {label}
+                          <Icon className={`h-4 w-4 ${text}`} />
                         </span>
-                        <AlertTriangle className="h-4 w-4 text-red-500" />
-                      </div>
-
-                      <p className="mt-2 text-2xl font-black tabular-nums text-red-600 sm:text-3xl">
-                        {money(total(overdue))}
-                      </p>
-
-                      <p className="mt-1 text-xs text-slate-400">
-                        {overdue.length} قسط
-                      </p>
-                    </button>
-
-                    <button
-                      type="button"
-                      aria-pressed={!late}
-                      onClick={() => setLate(false)}
-                      className={`rounded-2xl border p-4 text-start transition-all ${!late
-                          ? "border-blue-200 bg-blue-50 ring-1 ring-blue-100"
-                          : "border-slate-200 bg-white hover:bg-slate-50"
-                        }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-slate-600 sm:text-sm">
-                          خلال 30 يوم
+                        <span className={`mt-2 block text-2xl font-black tabular-nums ${text}`}>
+                          {money(summary?.[key].amount)}
                         </span>
-                        <CalendarDays className="h-4 w-4 text-blue-600" />
-                      </div>
-
-                      <p className="mt-2 text-2xl font-black tabular-nums text-blue-700 sm:text-3xl">
-                        {money(total(soon))}
-                      </p>
-
-                      <p className="mt-1 text-xs text-slate-400">
-                        {soon.length} قسط
-                      </p>
-                    </button>
+                        <span className="mt-1 block text-xs text-slate-500">
+                          {summary?.[key].count ?? 0} قسط
+                        </span>
+                      </button>
+                    ))}
                   </div>
                 </div>
 
                 <div className="p-3 sm:p-5">
-                  <div className="mb-3 flex items-center justify-between gap-2">
-                    <h3 className="text-sm font-extrabold text-slate-700">
-                      {late && overdue.length > 0
-                        ? "الأقساط المتأخرة"
-                        : "الأقساط القادمة"}
-                    </h3>
-
-                    <span className="text-xs text-slate-400">
-                      {agenda.length} نتيجة
-                    </span>
-                  </div>
-
-                  {agenda.length === 0 ? (
+                  {summaryQ.isLoading ? (
+                    <Skeleton />
+                  ) : agenda.length === 0 ? (
                     <div className="rounded-2xl bg-[#F5F8F5] px-4 py-10 text-center">
                       <div className="mx-auto mb-3 grid h-12 w-12 place-items-center rounded-full bg-[#E6F1E8] text-[#2F7D4F]">
                         <CheckCircle2 className="h-6 w-6" />
                       </div>
-
                       <p className="font-bold text-slate-700">
-                        مفيش أقساط تحتاج متابعة حاليًا
-                      </p>
-
-                      <p className="mt-1 text-xs text-slate-400">
-                        ستظهر هنا الأقساط المستحقة بمجرد توفرها.
+                        {tab === "refunds_due" ? "مفيش مبالغ مستحقة للعملاء" : "مفيش أقساط تحتاج متابعة هنا"}
                       </p>
                     </div>
                   ) : (
                     <div className="divide-y divide-slate-100">
-                      {agenda.map(({ c, r, days }) => (
-                        <button
-                          key={r.id}
-                          type="button"
-                          onClick={() =>
-                            setViewed({
-                              contract: c,
-                              focus: r.id,
-                            })
-                          }
-                          className="flex w-full flex-wrap items-center gap-3 rounded-xl px-3 py-4 text-start transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5B64D]"
-                        >
-                          <div
-                            className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${days < 0
-                                ? "bg-red-50 text-red-600"
-                                : "bg-blue-50 text-blue-600"
-                              }`}
+                      {agenda.map((row) => {
+                        const days = daysFromToday(row.due_date);
+                        return (
+                          <button
+                            key={row.id}
+                            type="button"
+                            onClick={() =>
+                              setViewed(tab === "refunds_due"
+                                ? { id: row.contract_id, tab: "refund" }
+                                : { id: row.contract_id, focus: row.id })
+                            }
+                            className="flex w-full flex-wrap items-center gap-3 rounded-xl px-3 py-4 text-start transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5B64D]"
                           >
-                            <Clock3 className="h-5 w-5" />
-                          </div>
-
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm font-extrabold text-slate-800">
-                              {c.customer?.name || "عميل غير محدد"}
-                            </p>
-
-                            <p className="mt-1 text-xs text-slate-400">
-                              <bdi dir="ltr">
-                                {c.contract_number || ""}
-                              </bdi>
-                              {" · "}
-                              {dueDate(r)}
-                            </p>
-                          </div>
-
-                          <div className="text-end">
-                            <p className="font-black tabular-nums text-slate-800">
-                              {money(r.remaining)}
-                            </p>
-
-                            <span
-                              className={`mt-1 inline-block text-[11px] font-bold ${days < 0
-                                  ? "text-red-600"
-                                  : "text-blue-600"
-                                }`}
-                            >
-                              {when(days)}
+                            <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-slate-100 ${agendaTone.text}`}>
+                              <Clock3 className="h-5 w-5" />
                             </span>
-                          </div>
-
-                          <ArrowUpLeft className="hidden h-4 w-4 shrink-0 text-slate-300 sm:block" />
-                        </button>
-                      ))}
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-sm font-extrabold text-slate-800">
+                                {row.customer_name || "عميل غير محدد"}
+                              </span>
+                              <span className="mt-1 block text-xs text-slate-500">
+                                <bdi dir="ltr">{row.contract_number}</bdi>
+                                {" · "}
+                                {row.due_date}
+                              </span>
+                            </span>
+                            <span className="text-end">
+                              <span className="block font-black tabular-nums text-slate-800">{money(row.remaining)}</span>
+                              <span className={`mt-1 block text-[11px] font-bold ${days < 0 ? "text-red-600" : "text-slate-500"}`}>{when(days)}</span>
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
 
-                  {partial && (
-                    <p className="mt-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-800">
-                      تنبيه: بيانات التحصيل محسوبة من أحدث 100 عقد نشط
-                      فقط، وقد توجد بيانات إضافية في الصفحات التالية.
+                  {summary && summary[tab].count > agenda.length && (
+                    <p className="mt-3 text-center text-xs text-slate-500">
+                      أقرب {agenda.length} من {summary[tab].count}. الباقي في التقارير.
                     </p>
                   )}
                 </div>
@@ -808,7 +727,7 @@ export default function AgriInvestment({
                         key={item.path}
                         type="button"
                         onClick={() => navigate(item.path)}
-                        className="group flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 text-start shadow-sm transition-all hover:-translate-y-0.5 hover:border-[#80AA8D] hover:shadow-md"
+                        className="group flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 text-start shadow-sm transition-colors hover:-translate-y-0.5 hover:border-[#80AA8D] hover:shadow-md"
                       >
                         <div
                           className={`grid h-12 w-12 shrink-0 place-items-center rounded-2xl ${item.color}`}
@@ -890,7 +809,7 @@ export default function AgriInvestment({
                       إدارة الأراضي الزراعية
                     </p>
 
-                    <h2 className="mt-2 text-2xl font-black">
+                    <h2 className="mt-2 text-2xl font-black !text-white">
                       الأراضي والمواقع
                     </h2>
 
@@ -989,7 +908,7 @@ export default function AgriInvestment({
                       متابعة وإدارة الاتفاقيات
                     </p>
 
-                    <h2 className="mt-2 text-2xl font-black">
+                    <h2 className="mt-2 text-2xl font-black !text-white">
                       عقود الاستثمار
                     </h2>
 
@@ -1021,10 +940,11 @@ export default function AgriInvestment({
                       <Segmented<Status>
                         label="حالة العقد"
                         value={status}
-                        onChange={setStatus}
+                        onChange={(next) => { setStatus(next); setPage(1); }}
                         options={[
                           { value: "all", label: "الكل" },
                           { value: "active", label: "نشط" },
+                          { value: "refunding", label: "استرجاع" },
                           { value: "cancelled", label: "ملغي" },
                         ]}
                       />
@@ -1037,14 +957,14 @@ export default function AgriInvestment({
                         className="h-11 rounded-xl border-slate-200 bg-slate-50 pe-9 ps-9 focus-visible:bg-white"
                         placeholder="رقم العقد أو اسم العميل..."
                         value={search}
-                        onChange={(e) => setSearch(e.target.value)}
+                        onChange={(e) => { setSearch(e.target.value); setPage(1); }}
                       />
 
                       {search && (
                         <button
                           type="button"
                           aria-label="مسح البحث"
-                          onClick={() => setSearch("")}
+                          onClick={() => { setSearch(""); setPage(1); }}
                           className="absolute end-3 top-3.5 text-slate-400 transition hover:text-red-500"
                         >
                           <X className="h-4 w-4" />
@@ -1073,7 +993,7 @@ export default function AgriInvestment({
                         : "ابدأ بإنشاء أول عقد استثمار زراعي."
                     }
                     action={
-                      !search && status === "all" ? (
+                      !search && status === "all" && can("create") ? (
                         <Button
                           className={primaryButton}
                           onClick={() => setShowForm(true)}
@@ -1095,14 +1015,14 @@ export default function AgriInvestment({
                     </span>
 
                     <span className="rounded-full bg-[#EAF3ED] px-3 py-1 text-xs font-bold text-[#246344]">
-                      {contracts.length} عقد
+                      {pagination?.total ?? contracts.length} عقد
                     </span>
                   </div>
 
                   <div className="divide-y divide-slate-100">
                     {contracts.map((c) => {
                       const lateCount =
-                        c.status === "active"
+                        c.status === "active" && !c.refund_plan?.closes_contract
                           ? (c.installments ?? []).filter(isLate).length
                           : 0;
 
@@ -1112,7 +1032,7 @@ export default function AgriInvestment({
                         <button
                           key={c.id}
                           type="button"
-                          onClick={() => setViewed({ contract: c })}
+                          onClick={() => setViewed({ id: c.id, tab: c.refund_plan?.open ? "refund" : "payments" })}
                           className={`group grid w-full gap-4 p-4 text-start transition hover:bg-[#F7FAF7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#E5B64D] md:grid-cols-[minmax(12rem,1fr)_2fr_10rem] md:items-center ${cancelled ? "opacity-60" : ""
                             }`}
                         >
@@ -1162,6 +1082,10 @@ export default function AgriInvestment({
                                 <span className="rounded-full bg-slate-100 px-2.5 py-1 font-bold text-slate-500">
                                   ملغي
                                 </span>
+                              ) : c.refund_plan?.open ? (
+                                <span className="rounded-full bg-amber-100 px-2.5 py-1 font-bold text-amber-900">
+                                  استرجاع، باقي {money(c.refund_plan.remaining)}
+                                </span>
                               ) : lateCount > 0 ? (
                                 <span className="rounded-full bg-red-50 px-2.5 py-1 font-bold text-red-600">
                                   {lateCount} قسط متأخر
@@ -1192,6 +1116,14 @@ export default function AgriInvestment({
                       );
                     })}
                   </div>
+
+                  {pagination && pagination.last_page > 1 && (
+                    <nav aria-label="صفحات العقود" className="flex items-center justify-center gap-4 border-t border-slate-100 p-4 text-sm">
+                      <Button variant="outline" className="h-10 rounded-xl" disabled={page <= 1 || contractsQ.isFetching} onClick={() => setPage(page - 1)}>السابق</Button>
+                      <span className="tabular-nums text-slate-600">{pagination.current_page} من {pagination.last_page}</span>
+                      <Button variant="outline" className="h-10 rounded-xl" disabled={page >= pagination.last_page || contractsQ.isFetching} onClick={() => setPage(page + 1)}>التالي</Button>
+                    </nav>
+                  )}
                 </div>
               )}
             </section>
@@ -1200,31 +1132,33 @@ export default function AgriInvestment({
       </div>
 
       {/* Dialogs */}
-      {showForm && (
-        <ContractFormDialog
-          onClose={() => setShowForm(false)}
-          onNavigate={navigate}
-          onOpenSettings={() => setShowSettings(true)}
-          onCreated={(contract) => {
-            setShowForm(false);
-            setViewed({ contract });
-          }}
-        />
-      )}
+      <Suspense fallback={null}>
+        {showForm && (
+          <ContractFormDialog
+            onClose={() => setShowForm(false)}
+            onNavigate={navigate}
+            onOpenSettings={() => setShowSettings(true)}
+            onCreated={(contract) => {
+              setShowForm(false);
+              setViewed({ id: contract.id });
+            }}
+          />
+        )}
 
-      {viewed && (
-        <ContractDetailsDialog
-          key={viewed.contract.id}
-          contract={viewed.contract}
-          focus={viewed.focus}
-          onChange={(contract) => setViewed({ contract })}
-          onClose={() => setViewed(null)}
-        />
-      )}
+        {viewed && (
+          <ContractDetailsDialog
+            key={viewed.id}
+            contractId={viewed.id}
+            focus={viewed.focus}
+            initialTab={viewed.tab}
+            onClose={() => setViewed(null)}
+          />
+        )}
 
-      {showSettings && (
-        <SettingsDialog onClose={() => setShowSettings(false)} />
-      )}
+        {showSettings && (
+          <SettingsDialog onClose={() => setShowSettings(false)} />
+        )}
+      </Suspense>
     </MainLayout>
   );
 }

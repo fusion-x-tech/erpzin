@@ -4,24 +4,27 @@ import { Input } from "@/components/ui/input";
 import { METHODS, needsReference, type Method, type PaymentInfo } from "@/services/agriPayments";
 import { Field, inputClass } from "./shared";
 
-interface Props { value: PaymentInfo; onChange: (v: PaymentInfo) => void; noAmount?: boolean }
+interface Props {
+    value: PaymentInfo; onChange: (v: PaymentInfo) => void; noAmount?: boolean;
+    exclude?: Method[]; receiptLabel?: string; receiptOptional?: boolean;
+}
 
 const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
     cash: Banknote, cheque: ScrollText, deferred: Clock, wallet: Wallet, card: CreditCard,
     transfer: ArrowLeftRight, bank_transfer: ArrowLeftRight,
 };
 
-export default function PaymentMethodFields({ value, onChange, noAmount }: Props) {
-    const field = (key: keyof PaymentInfo, label: string, type = "text") => (
-        <Field label={`${label} *`}>
-            <Input className={inputClass} type={type} value={value[key]} onChange={(e) => onChange({ ...value, [key]: e.target.value })} />
+export default function PaymentMethodFields({ value, onChange, noAmount, exclude = [], receiptLabel = "رقم الإيصال", receiptOptional }: Props) {
+    const field = (key: keyof PaymentInfo, label: string, type = "text", optional = false) => (
+        <Field label={optional ? label : `${label} *`}>
+            <Input className={inputClass} type={type} placeholder={optional ? "تلقائي" : undefined} value={value[key]} onChange={(e) => onChange({ ...value, [key]: e.target.value })} />
         </Field>
     );
 
     return (
         <div className="space-y-3">
             <div role="radiogroup" aria-label="طريقة الدفع" className="grid grid-cols-[repeat(auto-fit,minmax(6.5rem,1fr))] gap-2">
-                {(Object.keys(METHODS) as Method[]).map((m) => {
+                {(Object.keys(METHODS) as Method[]).filter((m) => !exclude.includes(m)).map((m) => {
                     const Icon = ICONS[m] ?? CreditCard;
                     const on = value.method === m;
                     return (
@@ -40,7 +43,7 @@ export default function PaymentMethodFields({ value, onChange, noAmount }: Props
                 <p className="rounded-xl bg-muted px-3 py-2 text-sm text-muted-foreground">اكتب مبلغ المقدم علشان تظهر خانة رقم الإيصال.</p>
             ) : (
                 <div className="grid gap-3 sm:grid-cols-2">
-                    {field("receipt_number", "رقم الإيصال")}
+                    {field("receipt_number", receiptLabel, "text", receiptOptional)}
                     {needsReference(value.method) && field("reference", "رقم العملية / المرجع")}
                     {value.method === "cheque" && (
                         <>

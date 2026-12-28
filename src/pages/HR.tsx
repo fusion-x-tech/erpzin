@@ -4,6 +4,7 @@ import { HrServices } from '@/services/HrService';
 import { useState } from 'react';
 import { useLanguage } from '@/contexts/LanguageContext';
 import MainLayout from '@/components/layout/MainLayout';
+import PermissionPicker from '@/components/shared/PermissionPicker';
 import { ModuleHeader, ModuleTabs } from '@/components/layout/ModuleHeader';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -1084,15 +1085,7 @@ const handleEditEmployee = async (employee: Employee) => {
                   <div className="space-y-2 rounded-lg border p-3 bg-muted/20">
                     <Label className="flex items-center gap-2"><Shield size={14} />{language === 'ar' ? 'الصلاحيات الإضافية للموظف' : 'Direct employee permissions'}</Label>
                     <p className="text-xs text-muted-foreground">{language === 'ar' ? 'هذه الصلاحيات تخص الموظف وحده وتضاف فوق صلاحيات الدور.' : 'These permissions apply only to this employee and are added to the selected role.'}</p>
-                    <div className="grid grid-cols-2 gap-2 max-h-40 overflow-y-auto">
-                      {availablePermissions.map((permission) => {
-                        const checked = (newEmployee.permissions || []).includes(permission.id);
-                        return <label key={permission.id} className="flex items-center gap-2 text-xs cursor-pointer">
-                          <input type="checkbox" checked={checked} onChange={(event) => setNewEmployee(prev => ({ ...prev, permissions: event.target.checked ? [...(prev.permissions || []), permission.id] : (prev.permissions || []).filter(id => id !== permission.id) }))} />
-                          <span>{language === 'ar' ? (permission.name_ar || permission.name || permission.key || permission.slug) : (permission.name || permission.key || permission.slug)}</span>
-                        </label>;
-                      })}
-                    </div>
+                    <PermissionPicker permissions={availablePermissions} value={newEmployee.permissions || []} onChange={(permissions) => setNewEmployee(prev => ({ ...prev, permissions }))} language={language} />
                   </div>
 
                   <div className="grid grid-cols-2 gap-4">

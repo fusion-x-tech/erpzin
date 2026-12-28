@@ -44,7 +44,7 @@ export function Meter({ value, label, className = "h-2" }: { value: number; labe
     const v = Math.max(0, Math.min(100, value || 0));
     return (
         <div role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(v)} className={`overflow-hidden rounded-full bg-muted ${className}`}>
-            <div className="h-full rounded-full bg-emerald-600 transition-all duration-500" style={{ width: `${v}%` }} />
+            <div className="h-full rounded-full bg-emerald-600 transition-[width] duration-500" style={{ width: `${v}%` }} />
         </div>
     );
 }

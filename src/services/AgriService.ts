@@ -127,6 +127,61 @@ export interface AgriContract {
   refunds: AgriContractRefund[];
 }
 
+export interface AgriTotals { count: number; amount: number }
+
+export interface AgriAgendaRow {
+  id: number;
+  contract_id: number;
+  contract_number: string | null;
+  customer_name: string | null;
+  due_date: string;
+  remaining: number;
+}
+
+export type AgriAgenda = AgriTotals & { items: AgriAgendaRow[] };
+
+export interface AgriSummary {
+  active_contracts: number;
+  refunding_contracts: number;
+  outstanding: AgriTotals;
+  overdue: AgriAgenda;
+  soon: AgriAgenda;
+  refunds_due: AgriAgenda;
+}
+
+export interface AgriCashRow {
+  id: string;
+  date: string;
+  kind?: "crops" | "services" | "down_crops" | "down_services";
+  contract_id: number;
+  contract_number: string | null;
+  customer_name: string | null;
+  method: string | null;
+  receipt_number: string | null;
+  treasury_name: string | null;
+  created_by_name: string | null;
+  amount: number;
+}
+
+export interface AgriReport {
+  from: string;
+  to: string;
+  totals: {
+    contracts: number; contract_value: number; crops_value: number; services_value: number;
+    collected: number; refunded: number; net: number;
+    outstanding: AgriTotals; overdue: AgriTotals; refunds_due: AgriTotals;
+  };
+  monthly: { month: string; contracts: number; collected: number; refunded: number }[];
+  aging: ({ key: string } & AgriTotals)[];
+  by_method: { method: string; count: number; amount: number }[];
+  collections: AgriCashRow[];
+  refunds: AgriCashRow[];
+  truncated: boolean;
+  receivables: { customer_name: string | null; phone: string | null; contracts: number; total: number; paid: number; remaining: number; overdue: number }[];
+  crops: { name: string; feddan: number; value: number }[];
+  representatives: { name: string; contracts: number; value: number; collected: number }[];
+}
+
 export const FREQUENCY_LABELS: Record<PaymentFrequency, { ar: string; en: string; periods: number }> = {
   monthly: { ar: "شهري", en: "Monthly", periods: 12 },
   quarterly: { ar: "ربع سنوي", en: "Quarterly", periods: 4 },
@@ -196,6 +251,28 @@ export const agriService = {
       amount,
       ...(notes ? { notes } : {}),
     });
+    return r.data.data;
+  },
+  async createRefundPlan(id: number, payload: {
+    amount: number; closes_contract: boolean; reason: string | null; schedule: { due_date: string; amount: number }[];
+  }): Promise<AgriContract> {
+    const r = await api.post(`/agri/contracts/${id}/refund-plan`, payload);
+    return r.data.data;
+  },
+  async payRefundInstallment(id: number, payload: Record<string, unknown>): Promise<AgriContract> {
+    const r = await api.post(`/agri/contracts/${id}/refund-plan/pay`, payload);
+    return r.data.data;
+  },
+  async cancelRefundPlan(id: number): Promise<AgriContract> {
+    const r = await api.post(`/agri/contracts/${id}/refund-plan/cancel`);
+    return r.data.data;
+  },
+  async getSummary(): Promise<AgriSummary> {
+    const r = await api.get("/agri/summary");
+    return r.data.data;
+  },
+  async getReport(params: Record<string, string | number>): Promise<AgriReport> {
+    const r = await api.get("/agri/reports", { params });
     return r.data.data;
   },
   async payInstallment(

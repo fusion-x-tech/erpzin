@@ -16,7 +16,6 @@ import { Separator } from '@/components/ui/separator';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Progress } from '@/components/ui/progress';
-import { Checkbox } from '@/components/ui/checkbox';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
@@ -48,7 +47,8 @@ import api from '@/lib/api';
 import { useDebounce } from '@/hooks/use-debounce';
 import type { EmployeeFormData, ApiRole, ApiPermission, ApiResponse, Employee } from '@/types/employee';
 import { employeeService } from '@/services/EmployeeService';
-import { permissionLabel, roleLabel } from '@/utils/accessControlLabels';
+import PermissionPicker from '@/components/shared/PermissionPicker';
+import { roleLabel } from '@/utils/accessControlLabels';
 import EmployeeFinancialReportDialog from './EmployeeFinancialReportDialog';
 
 // ========== واجهات البيانات ==========
@@ -902,15 +902,7 @@ const Employees = () => {
               <div className="col-span-2 space-y-2">
                 <Label>{language === 'ar' ? 'الصلاحيات الإضافية للمستخدم' : 'User permissions'}</Label>
                 <p className="text-xs text-muted-foreground">{language === 'ar' ? 'صلاحيات الـ Role تطبق أولاً، ويمكنك إضافة صلاحيات مباشرة لهذا المستخدم أو إزالتها بدون تغيير الدور.' : 'Role permissions apply first; add or remove direct permissions for this user without changing the role.'}</p>
-                <div className="grid grid-cols-2 gap-2 rounded-md border p-3 max-h-40 overflow-y-auto">
-                  {availablePermissions.map((permission) => {
-                    const checked = formData.permissions.includes(permission.id);
-                    return <label key={permission.id} className="flex items-center gap-2 text-sm">
-                      <Checkbox checked={checked} onCheckedChange={(value) => setFormData(prev => ({ ...prev, permissions: value ? [...prev.permissions, permission.id] : prev.permissions.filter(id => id !== permission.id) }))} />
-                      <span>{language === 'ar' ? permissionLabel(permission) : (permission.name || permission.key || permission.slug)}</span>
-                    </label>;
-                  })}
-                </div>
+                <PermissionPicker permissions={availablePermissions} value={formData.permissions} onChange={(permissions) => setFormData(prev => ({ ...prev, permissions }))} language={language} />
               </div>
 
               <div className="space-y-2">
@@ -1123,15 +1115,7 @@ const Employees = () => {
             <div className="space-y-2">
               <Label>{language === 'ar' ? 'الصلاحيات الإضافية للمستخدم' : 'User permissions'}</Label>
               <p className="text-xs text-muted-foreground">{language === 'ar' ? 'هذه صلاحيات مباشرة لهذا الموظف فقط، ولا تؤثر على باقي الموظفين في نفس الـ Role.' : 'These are direct permissions for this employee only; they do not affect other employees with the same role.'}</p>
-              <div className="grid grid-cols-2 gap-2 rounded-md border p-3 max-h-40 overflow-y-auto">
-                {availablePermissions.map((permission) => {
-                  const checked = formData.permissions.includes(permission.id);
-                  return <label key={permission.id} className="flex items-center gap-2 text-sm">
-                    <Checkbox checked={checked} onCheckedChange={(value) => setFormData(prev => ({ ...prev, permissions: value ? [...prev.permissions, permission.id] : prev.permissions.filter(id => id !== permission.id) }))} />
-                    <span>{language === 'ar' ? permissionLabel(permission) : (permission.name || permission.key || permission.slug)}</span>
-                  </label>;
-                })}
-              </div>
+              <PermissionPicker permissions={availablePermissions} value={formData.permissions} onChange={(permissions) => setFormData(prev => ({ ...prev, permissions }))} language={language} />
             </div>
 
             <div className="grid grid-cols-2 gap-4">

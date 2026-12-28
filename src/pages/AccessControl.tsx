@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import { Building2, ChevronDown, ChevronUp, Filter, KeyRound, Plus, Search, ShieldCheck, Users } from 'lucide-react';
-import { moduleLabel, permissionKey, roleLabel } from '@/utils/accessControlLabels';
+import { moduleLabel, permissionKey, permissionLabel, roleLabel } from '@/utils/accessControlLabels';
 
 type Permission = {
   id: number;
@@ -86,6 +86,17 @@ export default function AccessControl() {
     void load();
   }, []);
 
+  // السوبر أدمن: صلاحيات الشركة صاحبة الدور بس
+  const permissionTenant = selected?.tenant?.id ?? (Number(tenantId) || null);
+  useEffect(() => {
+    if (!isSuperAdmin || !dialogOpen || !permissionTenant) return;
+    let stale = false;
+    api.get('/access-control/permissions', { params: { tenant_id: permissionTenant } })
+      .then((response) => { if (!stale) setPermissions(response.data?.data ?? []); })
+      .catch(() => toast.error('تعذر تحميل صلاحيات الشركة'));
+    return () => { stale = true; };
+  }, [isSuperAdmin, dialogOpen, permissionTenant]);
+
   const tenants = useMemo(() =>
     Array.from(new Map(
       roles.map((role) => [String(role.tenant?.id ?? 'none'), tenantLabel(role)])
@@ -153,6 +164,12 @@ export default function AccessControl() {
       if (action === 'show') return key.endsWith('.view') || key.endsWith('.show') || key.includes('list-');
       return key.endsWith(`.${action}`) || key.includes(`${action}-`) || key.includes(`_${action}`);
     });
+
+  /** اللي مالوش عمود (تحصيل، استرجاع، اعتماد...) يظهر في خانة لوحده بدل ما يستخبى */
+  const extraPermissions = (modulePermissions: Permission[]) => {
+    const inColumns = new Set((['show', 'create', 'update', 'delete', 'force'] as const).map((action) => findPermission(modulePermissions, action)?.id));
+    return modulePermissions.filter((permission) => !inColumns.has(permission.id));
+  };
 
   const togglePermission = (permission: Permission | undefined) => {
     if (!permission) return;
@@ -357,6 +374,16 @@ export default function AccessControl() {
                           <td className="px-5 py-4">
                             <span className="font-semibold text-slate-800">{moduleLabel(module)}</span>
                             <span className="mt-1 block text-xs text-blue-600">/{module.replace(/_/g, '-')}</span>
+                            {extraPermissions(modulePermissions).length > 0 && (
+                              <span className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+                                {extraPermissions(modulePermissions).map((permission) => (
+                                  <label key={permission.id} className="flex min-h-8 cursor-pointer items-center gap-2 text-xs font-normal">
+                                    <Checkbox checked={checked.includes(permission.id)} onCheckedChange={() => togglePermission(permission)} />
+                                    {permissionLabel(permission)}
+                                  </label>
+                                ))}
+                              </span>
+                            )}
                           </td>
                           {(['show', 'create', 'update', 'delete', 'force'] as const).map((action) => {
                             const permission = findPermission(modulePermissions, action);
