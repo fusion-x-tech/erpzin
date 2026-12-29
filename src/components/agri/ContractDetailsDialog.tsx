@@ -44,7 +44,7 @@ export default function ContractDetailsDialog({ contractId, onClose, focus, init
     const key = ["agri-contract", contractId];
     const query = useQuery({ queryKey: key, queryFn: () => agriService.getContract(contractId) });
     const c: any = query.data;
-    const [printing, setPrinting] = useState<{ preset?: string } | null>(null);
+    const [printing, setPrinting] = useState<{ preset?: string; scope?: string } | null>(null);
     const [confirmCancel, setConfirmCancel] = useState(false);
     const voucher = useVoucherPrint();
     const [latest, setLatest] = useState<ReceiptData | null>(null);
@@ -137,13 +137,13 @@ export default function ContractDetailsDialog({ contractId, onClose, focus, init
                         {c.plots.map((p: any) => (
                             <div key={p.id} className="overflow-hidden rounded-2xl border">
                                 <p className="flex items-center gap-2 bg-muted/50 px-3 py-2 text-sm font-bold"><MapPin className="h-4 w-4 text-emerald-600" />{p.location_name}، قطعة {p.plot_number}<span className="ms-auto">{fmt(p.feddan)} فدان</span></p>
-                                {p.crops.map((x: any) => <p key={x.id} className="flex justify-between border-t px-3 py-2 text-sm"><span>{x.product_name} <span className="text-muted-foreground">({fmt(x.feddan)} فدان)</span></span><b className="tabular-nums">{fmt(x.total_price)}</b></p>)}
+                                {p.crops.map((x: any) => <div key={x.id} className="flex items-center gap-3 border-t py-1 pe-1 ps-3 text-sm"><span className="min-w-0 flex-1">{x.product_name} <span className="text-muted-foreground">({fmt(x.feddan)} فدان)</span></span><b className="tabular-nums">{fmt(x.total_price)}</b><Button variant="ghost" className="h-10 gap-1.5 px-3 text-xs" aria-label={`طباعة ${x.product_name}`} onClick={() => setPrinting({ scope: `crop-${x.id}` })}><Printer className="h-4 w-4" />طباعة</Button></div>)}
                             </div>
                         ))}
                         {c.services.length > 0 && (
                             <div className="overflow-hidden rounded-2xl border">
                                 <p className="bg-muted/50 px-3 py-2 text-sm font-bold">الخدمات</p>
-                                {c.services.map((s: any) => <p key={s.id} className="flex justify-between border-t px-3 py-2 text-sm"><span>{s.service_name}</span><b className="tabular-nums">{fmt(s.price)}</b></p>)}
+                                {c.services.map((s: any) => <div key={s.id} className="flex items-center gap-3 border-t py-1 pe-1 ps-3 text-sm"><span className="min-w-0 flex-1">{s.service_name}</span><b className="tabular-nums">{fmt(s.price)}</b><Button variant="ghost" className="h-10 gap-1.5 px-3 text-xs" aria-label={`طباعة ${s.service_name}`} onClick={() => setPrinting({ scope: `service-${s.id}` })}><Printer className="h-4 w-4" />طباعة</Button></div>)}
                             </div>
                         )}
                     </TabsContent>
@@ -179,7 +179,7 @@ export default function ContractDetailsDialog({ contractId, onClose, focus, init
                 </footer>
 
                 {voucher.node}
-                {printing && <Suspense fallback={null}><ContractPrintDialog contract={c} preset={printing.preset} onClose={() => setPrinting(null)} /></Suspense>}
+                {printing && <Suspense fallback={null}><ContractPrintDialog contract={c} preset={printing.preset} initialScope={printing.scope} onClose={() => setPrinting(null)} /></Suspense>}
                 <AlertDialog open={confirmCancel} onOpenChange={setConfirmCancel}>
                     <AlertDialogContent dir="rtl">
                         <AlertDialogHeader className="text-start sm:text-start">

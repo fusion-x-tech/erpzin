@@ -40,14 +40,38 @@ function Pairs({ items }: { items: [string, React.ReactNode][] }) {
     );
 }
 
+/** بند واحد من العقد: محصول في قطعة، أو خدمة */
+interface PrintItem { key: string; type: "crops" | "services"; label: string; name: string; price: number; plot?: any; feddan?: number }
+
+/** all = العقد كله، each = كل بند في ورقة، غير كده مفتاح بند واحد */
+export type PrintScope = "all" | "each" | string;
+
+function contractItems(c: any): PrintItem[] {
+    return [
+        ...c.plots.flatMap((p: any) => p.crops.map((x: any) => ({
+            key: `crop-${x.id}`, type: "crops", name: x.product_name, label: `${x.product_name}، قطعة ${p.plot_number}`, price: num(x.total_price), plot: p, feddan: num(x.feddan),
+        }))),
+        ...c.services.map((s: any) => ({ key: `service-${s.id}`, type: "services", name: s.service_name, label: s.service_name, price: num(s.price) })),
+    ];
+}
+
 /** المقاسات كلها em علشان حجم الخط يكبّر ويصغّر المستند كله */
-export function ContractDocument({ contract: c, settings, company }: { contract: any; settings: PrintSettings; company: Company }) {
+export function ContractDocument({ contract: c, settings, company, item }: { contract: any; settings: PrintSettings; company: Company; item?: PrintItem }) {
     const on = (s: Section) => settings.sections.includes(s);
     const grand = num(c.grand_total);
     const plan = c.refund_plan;
+    // الأقساط متسجلة على نوع البند مش على البند نفسه: لو فيه أكتر من محصول أو خدمة لازم الورقة توضح ده
+    const type = item?.type;
+    const shared = type && contractItems(c).filter((x) => x.type === type).length > 1
+        ? ` (لكل ${type === "crops" ? "المحاصيل" : "الخدمات"} في العقد)` : "";
+    const downs = downPayments(c).filter((d) => !type || d.key === type);
+    const paidRows = c.installments.filter((r: any) => !type || (r.type ?? "crops") === type);
+    const collected = type
+        ? downs.reduce((s, d) => s + d.amount, 0) + paidRows.reduce((s: number, r: any) => s + (r.payments ?? []).reduce((t: number, p: any) => t + num(p.amount), 0), 0)
+        : num(c.paid_amount);
     const payments: React.ReactNode[][] = [
-        ...downPayments(c).map((d) => [String(c.created_at ?? "").slice(0, 10), d.label, METHOD(d.info?.method), d.info?.receipt_number, fmt(d.amount)]),
-        ...c.installments.flatMap((r: any) => (r.payments ?? []).map((p: any) =>
+        ...downs.map((d) => [String(c.created_at ?? "").slice(0, 10), d.label, METHOD(d.info?.method), d.info?.receipt_number, fmt(d.amount)]),
+        ...paidRows.flatMap((r: any) => (r.payments ?? []).map((p: any) =>
             [String(p.paid_at ?? "").slice(0, 10), `قسط ${r.type === "services" ? "خدمات" : "محاصيل"}`, METHOD(p.payment_method), p.receipt_number, fmt(p.amount)])),
     ].sort((a, b) => String(a[0]).localeCompare(String(b[0])));
 
@@ -66,29 +90,34 @@ export function ContractDocument({ contract: c, settings, company }: { contract:
             <div className="text-center">
                 <h1 className="text-[1.7em] font-black">{settings.title || PRESETS.full.title}</h1>
                 <p className="text-[#5c655f]">رقم <bdi dir="ltr" className="font-bold text-[#1c2b26]">{c.contract_number}</bdi>{c.status === "cancelled" ? " (ملغي)" : ""}</p>
+                {item && <p className="mt-[.3em] text-[1.15em] font-bold text-[#174C3C]">{item.type === "crops" ? "محصول" : "خدمة"}: {item.name}</p>}
             </div>
 
             {on("parties") && <Pairs items={[["العميل", c.customer?.name], ["الهاتف", c.customer?.phone], ["بداية العقد", c.start_date], ["المندوب", c.sales_representative?.name], ["الفرع", c.branch], ["ملاحظات", c.notes]]} />}
-            {on("totals") && (
+            {item && <Table title={item.type === "crops" ? "بيانات المحصول" : "بيانات الخدمة"}
+                head={item.type === "crops" ? ["المكان", "القطعة", "المحصول", "الفدادين", "السعر"] : ["الخدمة", "السعر"]}
+                rows={[item.type === "crops" ? [item.plot.location_name, item.plot.plot_number, item.name, fmt(item.feddan), fmt(item.price)] : [item.name, fmt(item.price)]]} />}
+            {item && on("totals") && <p>السعر كتابةً: <b>فقط {tafqeet(item.price)} لا غير</b></p>}
+            {!item && on("totals") && (
                 <section className="space-y-[.4em]">
                     <Pairs items={[["إجمالي المحاصيل", fmt(c.crops_total)], ["إجمالي الخدمات", fmt(c.services_total)], ["إجمالي العقد", fmt(grand)], ["المدفوع", fmt(c.paid_amount)],
                     ["المسترد للعميل", num(c.refunded_amount) > 0 ? fmt(c.refunded_amount) : null], ["المتبقي على العميل", fmt(c.remaining_amount)]]} />
                     <p>إجمالي العقد كتابةً: <b>فقط {tafqeet(grand)} لا غير</b></p>
                 </section>
             )}
-            {on("land") && <Table title="الأرض والمحاصيل" head={["المكان", "القطعة", "المحصول", "الفدادين", "السعر"]}
+            {!item && on("land") && <Table title="الأرض والمحاصيل" head={["المكان", "القطعة", "المحصول", "الفدادين", "السعر"]}
                 rows={c.plots.flatMap((p: any) => p.crops.map((x: any) => [p.location_name, p.plot_number, x.product_name, fmt(x.feddan), fmt(x.total_price)]))}
                 foot={["الإجمالي", "", "", fmt(c.plots.reduce((s: number, p: any) => s + num(p.feddan), 0)), fmt(c.crops_total)]} />}
-            {on("services") && <Table title="الخدمات" head={["الخدمة", "السعر"]} rows={c.services.map((s: any) => [s.service_name, fmt(s.price)])} foot={["الإجمالي", fmt(c.services_total)]} />}
-            {on("schedule") && ["crops", "services"].map((type) => {
-                const rows = c.installments.filter((i: any) => (i.type ?? "crops") === type && i.status !== "cancelled");
-                return <Table key={type} title={type === "crops" ? "أقساط المحاصيل" : "أقساط الخدمات"} head={["#", "الاستحقاق", "القيمة", "المدفوع", "الحالة"]}
+            {!item && on("services") && <Table title="الخدمات" head={["الخدمة", "السعر"]} rows={c.services.map((s: any) => [s.service_name, fmt(s.price)])} foot={["الإجمالي", fmt(c.services_total)]} />}
+            {on("schedule") && (type ? [type] : ["crops", "services"]).map((kind) => {
+                const rows = c.installments.filter((i: any) => (i.type ?? "crops") === kind && i.status !== "cancelled");
+                return <Table key={kind} title={`${kind === "crops" ? "أقساط المحاصيل" : "أقساط الخدمات"}${shared}`} head={["#", "الاستحقاق", "القيمة", "المدفوع", "الحالة"]}
                     rows={rows.map((r: any, i: number) => [i + 1, r.due_date, fmt(r.amount), fmt(r.paid_amount), STATUS[r.status]])} />;
             })}
-            {on("payments") && <Table title="سجل التحصيلات" head={["التاريخ", "البيان", "الطريقة", "رقم الإيصال", "المبلغ"]} rows={payments} foot={["الإجمالي", "", "", "", fmt(c.paid_amount)]} />}
-            {on("refunds") && plan && <Table title="خطة الاسترجاع للعميل" head={["#", "الاستحقاق", "القيمة", "المصروف", "الحالة"]}
+            {on("payments") && <Table title={`سجل التحصيلات${shared}`} head={["التاريخ", "البيان", "الطريقة", "رقم الإيصال", "المبلغ"]} rows={payments} foot={["الإجمالي", "", "", "", fmt(collected)]} />}
+            {!item && on("refunds") && plan && <Table title="خطة الاسترجاع للعميل" head={["#", "الاستحقاق", "القيمة", "المصروف", "الحالة"]}
                 rows={plan.installments.map((r: any) => [r.sequence, r.due_date, fmt(r.amount), fmt(r.paid_amount), r.status === "paid" ? "اتصرف" : STATUS[r.status]])} foot={["", "الإجمالي", fmt(plan.total), fmt(plan.paid), ""]} />}
-            {on("refunds") && <Table title="مبالغ اتصرفت للعميل" head={["التاريخ", "الطريقة", "رقم السند", "المبلغ"]}
+            {!item && on("refunds") && <Table title="مبالغ اتصرفت للعميل" head={["التاريخ", "الطريقة", "رقم السند", "المبلغ"]}
                 rows={c.refunds.map((r: any) => [String(r.refunded_at ?? "").slice(0, 10), METHOD(r.payment_method), r.receipt_number, fmt(r.amount)])} foot={["الإجمالي", "", "", fmt(c.refunded_amount)]} />}
             {on("terms") && settings.terms.trim() && (
                 <section className="space-y-[.4em]">
@@ -106,17 +135,24 @@ export function ContractDocument({ contract: c, settings, company }: { contract:
     );
 }
 
-export default function ContractPrintDialog({ contract, preset, onClose }: { contract: any; preset?: string; onClose: () => void }) {
+export default function ContractPrintDialog({ contract, preset, initialScope = "all", onClose }: { contract: any; preset?: string; initialScope?: PrintScope; onClose: () => void }) {
     const ref = useRef<HTMLDivElement>(null);
     const company = useCompany();
     const [saved, save] = usePrintSettings();
     // قالب جاهز (زي اتفاق الاسترجاع) يتفتح من غير ما يغيّر اختيارات المستخدم المحفوظة
     const [override, setOverride] = React.useState<Partial<PrintSettings> | null>(preset ? { title: PRESETS[preset].title, sections: PRESETS[preset].sections } : null);
     const settings = { ...saved, ...override };
+    const [scope, setScope] = React.useState<PrintScope>(initialScope);
+    const items = React.useMemo(() => contractItems(contract), [contract]);
+    const chosen = scope === "each" ? items : items.filter((x) => x.key === scope);
+    const documents: (PrintItem | undefined)[] = chosen.length ? chosen : [undefined];
+    const whole = !chosen.length;
+    // أقسام مالهاش معنى في ورقة بند واحد: بياناته بتظهر لوحدها والاسترجاع على العقد كله
+    const available = (Object.keys(SECTIONS) as Section[]).filter((s) => whole || !["land", "services", "refunds"].includes(s));
     const update = (patch: Partial<PrintSettings>) => { save({ ...override, ...patch }); setOverride(null); };
     const print = useReactToPrint({
         contentRef: ref,
-        documentTitle: `${settings.title} ${contract.contract_number}`,
+        documentTitle: `${settings.title} ${contract.contract_number}${chosen.length === 1 ? ` ${chosen[0].name}` : ""}`,
         pageStyle: `@page { size: ${settings.paper}; margin: 12mm; } body { print-color-adjust: exact; -webkit-print-color-adjust: exact; }`,
     });
     const toggle = (s: Section) => update({ sections: settings.sections.includes(s) ? settings.sections.filter((x) => x !== s) : [...settings.sections, s] });
@@ -128,9 +164,23 @@ export default function ContractPrintDialog({ contract, preset, onClose }: { con
                 <DialogHeader className="border-b p-4 pe-12 ps-12 text-start sm:text-start"><DialogTitle>طباعة العقد</DialogTitle></DialogHeader>
                 <div className="grid min-h-0 flex-1 overflow-y-auto md:grid-cols-[20rem_1fr] md:overflow-hidden">
                     <div className="space-y-5 border-e p-4 md:overflow-y-auto">
+                        <Field label="تطبع إيه؟">
+                            <div role="radiogroup" aria-label="نطاق الطباعة" className="divide-y overflow-hidden rounded-xl border">
+                                {[
+                                    { key: "all", label: "العقد كله", detail: fmt(contract.grand_total) },
+                                    ...(items.length > 1 ? [{ key: "each", label: "كل بند في ورقة لوحده", detail: `${items.length} ورقات أو أكتر` }] : []),
+                                    ...items.map((x) => ({ key: x.key, label: `${x.type === "crops" ? "محصول" : "خدمة"}: ${x.label}`, detail: fmt(x.price) })),
+                                ].map((o) => (
+                                    <button key={o.key} type="button" role="radio" aria-checked={scope === o.key} onClick={() => setScope(o.key)}
+                                        className={`flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-start text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-600 ${scope === o.key ? "bg-[#EAF3ED] font-bold text-[#174C3C] dark:bg-emerald-950/60 dark:text-emerald-100" : "hover:bg-muted"}`}>
+                                        <span>{o.label}</span><span className="shrink-0 text-xs tabular-nums opacity-75">{o.detail}</span>
+                                    </button>
+                                ))}
+                            </div>
+                        </Field>
                         <Field label="نموذج جاهز">
                             <div className="flex flex-wrap gap-1.5">
-                                {Object.entries(PRESETS).filter(([key]) => key !== "refund" || contract.refund_plan).map(([key, p]) => (
+                                {Object.entries(PRESETS).filter(([key]) => key !== "refund" || (whole && contract.refund_plan)).map(([key, p]) => (
                                     <Chip key={key} active={same(p.sections) && settings.title === p.title} onClick={() => update({ title: p.title, sections: p.sections })}>{p.label}</Chip>
                                 ))}
                             </div>
@@ -138,7 +188,7 @@ export default function ContractPrintDialog({ contract, preset, onClose }: { con
                         <Field label="عنوان المستند"><Input className={inputClass} value={settings.title} onChange={(e) => update({ title: e.target.value })} /></Field>
                         <Field label="الأقسام اللي تتطبع">
                             <div className="grid gap-1">
-                                {(Object.keys(SECTIONS) as Section[]).map((s) => (
+                                {available.map((s) => (
                                     <label key={s} className="flex min-h-10 cursor-pointer items-center gap-3 rounded-lg px-2 text-sm hover:bg-muted">
                                         <Checkbox checked={settings.sections.includes(s)} onCheckedChange={() => toggle(s)} />{SECTIONS[s]}
                                     </label>
@@ -161,13 +211,19 @@ export default function ContractPrintDialog({ contract, preset, onClose }: { con
                     </div>
                     <div className="bg-muted p-4 md:overflow-y-auto">
                         <div className={`mx-auto bg-white p-[12mm] shadow-lg ${settings.paper === "A5" ? "max-w-[148mm]" : "max-w-[210mm]"}`}>
-                            <div ref={ref}><ContractDocument contract={contract} settings={settings} company={company} /></div>
+                            <div ref={ref}>
+                                {documents.map((item, i) => (
+                                    <div key={item?.key ?? "all"} className={i > 0 ? "mt-10 break-before-page border-t border-dashed pt-10 print:mt-0 print:border-0 print:pt-0" : ""}>
+                                        <ContractDocument contract={contract} settings={settings} company={company} item={item} />
+                                    </div>
+                                ))}
+                            </div>
                         </div>
                     </div>
                 </div>
                 <footer className="flex justify-end gap-2 border-t p-3">
                     <Button variant="outline" className="rounded-xl" onClick={onClose}>إغلاق</Button>
-                    <Button className={primaryClass} disabled={!settings.sections.length} onClick={() => print()}><Printer className="me-2 h-4 w-4" />طباعة</Button>
+                    <Button className={primaryClass} disabled={whole && !settings.sections.length} onClick={() => print()}><Printer className="me-2 h-4 w-4" />طباعة</Button>
                 </footer>
             </DialogContent>
         </Dialog>
