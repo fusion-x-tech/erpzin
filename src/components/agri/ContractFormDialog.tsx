@@ -11,7 +11,7 @@ import BudgetMeter from "./BudgetMeter";
 import PlanEditor from "./PlanEditor";
 import QuickPersonDialog from "./QuickPersonDialog";
 import DraftSheet from "./DraftSheet";
-import { Field, inputClass, primaryClass, selectClass } from "./shared";
+import { Chip, Field, inputClass, primaryClass, selectClass } from "./shared";
 import {
     buildRows, emptyPlan, fmt, num, planError, today, type PlanState,
 } from "@/services/agriPayments";
@@ -227,6 +227,8 @@ export default function ContractFormDialog({ onClose, onCreated, onOpenSettings,
                                         const planted = plot.crops.reduce((s, c) => s + num(c.feddan), 0);
                                         const left = num(plot.feddan) - planted;
                                         const ok = num(plot.feddan) > 0 && Math.abs(left) <= 0.0005;
+                                        const stored = (locations.find((l) => String(l.id) === plot.agri_location_id)?.returned_plots ?? [])
+                                            .filter((r) => !plots.some((p, x) => x !== pi && p.agri_location_id === plot.agri_location_id && p.plot_number.trim() === r.plot_number));
                                         return (
                                             <section key={pi} className="overflow-hidden rounded-2xl border bg-card">
                                                 <header className="flex items-center justify-between border-b bg-muted/40 px-4 py-2">
@@ -240,6 +242,12 @@ export default function ContractFormDialog({ onClose, onCreated, onOpenSettings,
                                                         <Field label="رقم القطعة *"><Input className={inputClass} value={plot.plot_number} onChange={(e) => setPlot(pi, { plot_number: e.target.value })} /></Field>
                                                         <Field label="الفدادين *"><Input className={inputClass} type="number" min={0} step="0.001" value={plot.feddan} onChange={(e) => setPlot(pi, { feddan: e.target.value })} /></Field>
                                                     </div>
+                                                    {stored.length > 0 && (
+                                                        <div className="flex flex-wrap items-center gap-1.5">
+                                                            <span className="text-xs text-muted-foreground">راجعة في المخزن:</span>
+                                                            {stored.map((r) => <Chip key={r.id} active={plot.plot_number.trim() === r.plot_number} onClick={() => setPlot(pi, { plot_number: r.plot_number, feddan: String(r.feddan) })}>قطعة {r.plot_number} ({fmt(r.feddan)} فدان)</Chip>)}
+                                                        </div>
+                                                    )}
                                                     {plot.crops.map((crop, ci) => (
                                                         <div key={ci} className="grid items-end gap-3 rounded-xl bg-muted/40 p-3 sm:grid-cols-[2fr_1fr_1fr_auto]">
                                                             <Pick label="المحصول *" value={crop.product_id} onChange={(v) => setCrop(pi, ci, "product_id", v)} options={toOptions(products.data)} onAdd={() => onNavigate("/inventory")} />

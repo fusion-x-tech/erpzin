@@ -14,6 +14,7 @@ import { agriService, apiErrorMessage } from "@/services/AgriService";
 import PaymentsPanel from "./PaymentsPanel";
 import type { ReceiptData } from "./Receipt";
 import RefundPanel from "./RefundPanel";
+import { activePlots } from "./landReturn";
 import LandMap from "./LandMap";
 import { Field, Meter, primaryClass, Segmented } from "./shared";
 import { VOUCHER_PAPER, type VoucherPaper } from "./printSettings";
@@ -87,6 +88,7 @@ export default function ContractDetailsDialog({ contractId, onClose, focus, init
         ["مقدم الخدمات", upfront(num(c.services_down_amount), c.services_payment_info)],
         ["المدفوع", fmt(c.net_paid_amount)], ["المتبقي", fmt(c.remaining_amount)],
         ["المسترد", fmt(c.refunded_amount)], ["البداية", c.start_date],
+        ...(c.returned_total > 0 ? [["العقد قبل ارتجاع الأرض", fmt(grand + num(c.returned_total))], ["خصم أرض راجعة", fmt(c.returned_total)]] as [string, React.ReactNode][] : []),
     ];
 
     return (
@@ -133,10 +135,10 @@ export default function ContractDetailsDialog({ contractId, onClose, focus, init
                         <dl className="grid gap-x-6 sm:grid-cols-2">
                             {summary.map(([k, v]) => <div key={k} className="flex justify-between gap-3 border-b py-2 text-sm"><dt className="text-muted-foreground">{k}</dt><dd className="text-end font-semibold tabular-nums">{v}</dd></div>)}
                         </dl>
-                        <LandMap className="h-40" parcels={c.plots.map((p: any) => ({ key: p.id, label: `قطعة ${p.plot_number}`, area: num(p.feddan) }))} />
+                        <LandMap className="h-40" parcels={activePlots(c).map((p: any) => ({ key: p.id, label: `قطعة ${p.plot_number}`, area: num(p.feddan) }))} />
                         {c.plots.map((p: any) => (
                             <div key={p.id} className="overflow-hidden rounded-2xl border">
-                                <p className="flex items-center gap-2 bg-muted/50 px-3 py-2 text-sm font-bold"><MapPin className="h-4 w-4 text-emerald-600" />{p.location_name}، قطعة {p.plot_number}<span className="ms-auto">{fmt(p.feddan)} فدان</span></p>
+                                <p className="flex items-center gap-2 bg-muted/50 px-3 py-2 text-sm font-bold"><MapPin className="h-4 w-4 text-emerald-600" />{p.location_name}، قطعة {p.plot_number}{p.returned && <span className="rounded-full bg-[#FBF1EE] px-2 py-0.5 text-xs text-[#9A3B26] dark:bg-[#9A3B26]/30 dark:text-[#E9A08D]">رجعت المخزن</span>}<span className="ms-auto">{fmt(p.feddan)} فدان</span></p>
                                 {p.crops.map((x: any) => <div key={x.id} className="flex items-center gap-3 border-t py-1 pe-1 ps-3 text-sm"><span className="min-w-0 flex-1">{x.product_name} <span className="text-muted-foreground">({fmt(x.feddan)} فدان)</span></span><b className="tabular-nums">{fmt(x.total_price)}</b><Button variant="ghost" className="h-10 gap-1.5 px-3 text-xs" aria-label={`طباعة ${x.product_name}`} onClick={() => setPrinting({ scope: `crop-${x.id}` })}><Printer className="h-4 w-4" />طباعة</Button></div>)}
                             </div>
                         ))}
@@ -185,7 +187,7 @@ export default function ContractDetailsDialog({ contractId, onClose, focus, init
                         <AlertDialogHeader className="text-start sm:text-start">
                             <AlertDialogTitle>{refundable > 0 ? "لازم ترجّع المحصل الأول" : "إلغاء العقد؟"}</AlertDialogTitle>
                             <AlertDialogDescription>{refundable > 0
-                                ? `العميل دافع ${fmt(refundable)}. اعمل خطة استرجاع من تبويب "الاسترجاع" واختار "ينهي العقد"، والعقد هيتلغي لوحده بعد آخر قسط.`
+                                ? `العميل دافع ${fmt(refundable)}. من تبويب "الاسترجاع" اعمل ارتجاع أرض واختار "الأرض كلها"، والعقد هيتقفل لوحده بعد آخر دفعة.`
                                 : "الأرض هترجع متاحة للحجز، وقيد العقد هيتعكس في الحسابات."}</AlertDialogDescription>
                         </AlertDialogHeader>
                         <AlertDialogFooter className="gap-2">

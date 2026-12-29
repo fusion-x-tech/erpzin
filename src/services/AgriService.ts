@@ -18,6 +18,34 @@ export interface AgriLocation {
   notes: string | null;
   active: boolean;
   plots: AgriPlotRef[];
+  /** مخزن الأرض: قطع رجعت من العملاء ومتاحة للحجز */
+  returned_plots: AgriStoredPlot[];
+}
+
+export interface AgriStoredPlot {
+  id: number;
+  plot_number: string;
+  feddan: number;
+  value: number;
+  refund_amount: number;
+  return_date: string | null;
+  contract_id: number;
+  contract_number: string | null;
+  customer_name: string | null;
+}
+
+export interface AgriLandReturn {
+  id: number;
+  plan_no: number;
+  location_name: string | null;
+  plot_number: string;
+  feddan: number;
+  value: number;
+  refund_amount: number;
+  discount: number;
+  status: "in_store" | "sold";
+  return_date: string | null;
+  reason: string | null;
 }
 
 export interface AgriPlotRef {
@@ -55,6 +83,8 @@ export interface AgriPlot {
   location_name: string | null;
   plot_number: string;
   feddan: number;
+  /** رجعت للمخزن والعقد مكمّل من غيرها */
+  returned: boolean;
   crops: AgriCrop[];
 }
 
@@ -115,6 +145,9 @@ export interface AgriContract {
   crops_total: number;
   services_total: number;
   grand_total: number;
+  /** اللي نزل من إجمالي العقد بسبب أرض رجعت */
+  returned_total: number;
+  land_returns: AgriLandReturn[];
   remaining_amount: number;
   payment_frequency: PaymentFrequency;
   start_date: string | null;
@@ -255,6 +288,7 @@ export const agriService = {
   },
   async createRefundPlan(id: number, payload: {
     amount: number; closes_contract: boolean; reason: string | null; schedule: { due_date: string; amount: number }[];
+    plots?: { id: number; feddan: number; refund_amount: number }[];
   }): Promise<AgriContract> {
     const r = await api.post(`/agri/contracts/${id}/refund-plan`, payload);
     return r.data.data;

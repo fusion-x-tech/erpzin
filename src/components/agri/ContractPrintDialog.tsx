@@ -9,6 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { fmt, METHODS, num, type Method } from "@/services/agriPayments";
 import { PAPER, PRESETS, SECTIONS, useCompany, usePrintSettings, type Company, type Paper, type PrintSettings, type Section } from "./printSettings";
 import { downPayments } from "./useVoucherPrint";
+import { activePlots } from "./landReturn";
 import { Chip, Field, inputClass, primaryClass, Segmented } from "./shared";
 import { tafqeet } from "./tafqeet";
 
@@ -48,7 +49,7 @@ export type PrintScope = "all" | "each" | string;
 
 function contractItems(c: any): PrintItem[] {
     return [
-        ...c.plots.flatMap((p: any) => p.crops.map((x: any) => ({
+        ...activePlots(c).flatMap((p: any) => p.crops.map((x: any) => ({
             key: `crop-${x.id}`, type: "crops", name: x.product_name, label: `${x.product_name}، قطعة ${p.plot_number}`, price: num(x.total_price), plot: p, feddan: num(x.feddan),
         }))),
         ...c.services.map((s: any) => ({ key: `service-${s.id}`, type: "services", name: s.service_name, label: s.service_name, price: num(s.price) })),
@@ -62,7 +63,8 @@ export function ContractDocument({ contract: c, settings, company, item }: { con
     const plan = c.refund_plan;
     // الأقساط متسجلة على نوع البند مش على البند نفسه: لو فيه أكتر من محصول أو خدمة لازم الورقة توضح ده
     const type = item?.type;
-    const shared = type && contractItems(c).filter((x) => x.type === type).length > 1
+    const items = contractItems(c);
+    const shared = type && items.filter((x) => x.type === type).length > 1
         ? ` (لكل ${type === "crops" ? "المحاصيل" : "الخدمات"} في العقد)` : "";
     const downs = downPayments(c).filter((d) => !type || d.key === type);
     const paidRows = c.installments.filter((r: any) => !type || (r.type ?? "crops") === type);
@@ -100,14 +102,14 @@ export function ContractDocument({ contract: c, settings, company, item }: { con
             {item && on("totals") && <p>السعر كتابةً: <b>فقط {tafqeet(item.price)} لا غير</b></p>}
             {!item && on("totals") && (
                 <section className="space-y-[.4em]">
-                    <Pairs items={[["إجمالي المحاصيل", fmt(c.crops_total)], ["إجمالي الخدمات", fmt(c.services_total)], ["إجمالي العقد", fmt(grand)], ["المدفوع", fmt(c.paid_amount)],
+                    <Pairs items={[["إجمالي المحاصيل", fmt(c.crops_total)], ["إجمالي الخدمات", fmt(c.services_total)], ["اتخصم قبل كده عن أرض راجعة", num(c.returned_total) > 0 ? fmt(c.returned_total) : null], ["إجمالي العقد", fmt(grand)], ["المدفوع", fmt(c.paid_amount)],
                     ["المسترد للعميل", num(c.refunded_amount) > 0 ? fmt(c.refunded_amount) : null], ["المتبقي على العميل", fmt(c.remaining_amount)]]} />
                     <p>إجمالي العقد كتابةً: <b>فقط {tafqeet(grand)} لا غير</b></p>
                 </section>
             )}
             {!item && on("land") && <Table title="الأرض والمحاصيل" head={["المكان", "القطعة", "المحصول", "الفدادين", "السعر"]}
-                rows={c.plots.flatMap((p: any) => p.crops.map((x: any) => [p.location_name, p.plot_number, x.product_name, fmt(x.feddan), fmt(x.total_price)]))}
-                foot={["الإجمالي", "", "", fmt(c.plots.reduce((s: number, p: any) => s + num(p.feddan), 0)), fmt(c.crops_total)]} />}
+                rows={activePlots(c).flatMap((p: any) => p.crops.map((x: any) => [p.location_name, p.plot_number, x.product_name, fmt(x.feddan), fmt(x.total_price)]))}
+                foot={["الإجمالي", "", "", fmt(activePlots(c).reduce((s: number, p: any) => s + num(p.feddan), 0)), fmt(items.filter((x) => x.type === "crops").reduce((s, x) => s + x.price, 0))]} />}
             {!item && on("services") && <Table title="الخدمات" head={["الخدمة", "السعر"]} rows={c.services.map((s: any) => [s.service_name, fmt(s.price)])} foot={["الإجمالي", fmt(c.services_total)]} />}
             {on("schedule") && (type ? [type] : ["crops", "services"]).map((kind) => {
                 const rows = c.installments.filter((i: any) => (i.type ?? "crops") === kind && i.status !== "cancelled");
@@ -115,6 +117,9 @@ export function ContractDocument({ contract: c, settings, company, item }: { con
                     rows={rows.map((r: any, i: number) => [i + 1, r.due_date, fmt(r.amount), fmt(r.paid_amount), STATUS[r.status]])} />;
             })}
             {on("payments") && <Table title={`سجل التحصيلات${shared}`} head={["التاريخ", "البيان", "الطريقة", "رقم الإيصال", "المبلغ"]} rows={payments} foot={["الإجمالي", "", "", "", fmt(collected)]} />}
+            {!item && on("refunds") && c.land_returns?.length > 0 && <Table title="أرض رجعت من العميل" head={["التاريخ", "المكان", "القطعة", "الفدادين", "قيمتها", "الراجع للعميل"]}
+                rows={c.land_returns.map((r: any) => [r.return_date, r.location_name, r.plot_number, fmt(r.feddan), fmt(r.value), fmt(r.refund_amount)])}
+                foot={["الإجمالي", "", "", ...["feddan", "value", "refund_amount"].map((k) => fmt(c.land_returns.reduce((s: number, r: any) => s + num(r[k]), 0)))]} />}
             {!item && on("refunds") && plan && <Table title="خطة الاسترجاع للعميل" head={["#", "الاستحقاق", "القيمة", "المصروف", "الحالة"]}
                 rows={plan.installments.map((r: any) => [r.sequence, r.due_date, fmt(r.amount), fmt(r.paid_amount), r.status === "paid" ? "اتصرف" : STATUS[r.status]])} foot={["", "الإجمالي", fmt(plan.total), fmt(plan.paid), ""]} />}
             {!item && on("refunds") && <Table title="مبالغ اتصرفت للعميل" head={["التاريخ", "الطريقة", "رقم السند", "المبلغ"]}
@@ -180,7 +185,7 @@ export default function ContractPrintDialog({ contract, preset, initialScope = "
                         </Field>
                         <Field label="نموذج جاهز">
                             <div className="flex flex-wrap gap-1.5">
-                                {Object.entries(PRESETS).filter(([key]) => key !== "refund" || (whole && contract.refund_plan)).map(([key, p]) => (
+                                {Object.entries(PRESETS).filter(([key]) => key !== "refund" || (whole && (contract.refund_plan || contract.land_returns?.length))).map(([key, p]) => (
                                     <Chip key={key} active={same(p.sections) && settings.title === p.title} onClick={() => update({ title: p.title, sections: p.sections })}>{p.label}</Chip>
                                 ))}
                             </div>

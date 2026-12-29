@@ -264,3 +264,22 @@ export async function collectInstallment(
 
   return res.data?.data ?? res.data;
 }
+export const rescheduleContract = async (
+  contractId: number,
+  body: {
+    type: "crops" | "services";
+    frequency: PaymentFrequency;
+    reason: string | null;
+    schedule: {
+      due_date: string;
+      amount: number;
+    }[];
+  }
+) => {
+  const res = await api.post(
+    `/agri/contracts/${contractId}/reschedule`,
+    body
+  );
+
+  return res.data?.data ?? res.data;
+};

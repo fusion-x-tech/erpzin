@@ -1,4 +1,3 @@
-
 import React, { lazy, Suspense, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -21,6 +20,7 @@ import {
   TrendingUp,
   CircleDollarSign,
   Undo2,
+  Warehouse,
 } from "lucide-react";
 
 import MainLayout from "@/components/layout/MainLayout";
@@ -31,6 +31,7 @@ import { agriService, type AgriAgendaRow } from "@/services/AgriService";
 import { useAgriCan } from "@/components/agri/usePermission";
 import type { ContractTab } from "@/components/agri/ContractDetailsDialog";
 import LandMap, { type Parcel } from "@/components/agri/LandMap";
+import LandStore from "@/components/agri/LandStore";
 import SeasonStrip, { isLate } from "@/components/agri/SeasonStrip";
 import { Empty, Segmented } from "@/components/agri/shared";
 import { fmt, num, today } from "@/services/agriPayments";
@@ -893,6 +894,15 @@ export default function AgriInvestment({
                       <LandCard key={land.id} land={land} />
                     ))}
                   </div>
+
+                  <section className={`${cardClass} space-y-4 p-4 sm:p-5`}>
+                    <SectionTitle
+                      title="مخزن الأرض"
+                      description="القطع اللي رجعت من العملاء ومتاحة للحجز."
+                      icon={Warehouse}
+                    />
+                    <LandStore onOpenContract={(id) => setViewed({ id, tab: "refund" })} />
+                  </section>
                 </>
               )}
             </>
@@ -1040,8 +1050,8 @@ export default function AgriInvestment({
                           <div className="flex min-w-0 items-center gap-3">
                             <div
                               className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${cancelled
-                                  ? "bg-slate-100 text-slate-500"
-                                  : "bg-[#EAF3ED] text-[#246344]"
+                                ? "bg-slate-100 text-slate-500"
+                                : "bg-[#EAF3ED] text-[#246344]"
                                 }`}
                             >
                               <FileText className="h-5 w-5" />

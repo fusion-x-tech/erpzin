@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Check, Printer } from "lucide-react";
+import { CalendarClock, Check, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { apiErrorMessage } from "@/services/AgriService";
 import PaymentMethodFields from "./PaymentMethodFields";
+import RescheduleForm from "./RescheduleForm";
 import Receipt, { type ReceiptData } from "./Receipt";
 import SeasonStrip, { isLate } from "./SeasonStrip";
 import { downPayments, paymentReceipt } from "./useVoucherPrint";
@@ -100,6 +101,9 @@ export default function PaymentsPanel({ contract, onChange, focus, onPrint, onVo
     const [tab, setTab] = useState<"crops" | "services">(focused ? typeOf(focused) : "crops");
     const [open, setOpen] = useState<number | null>(focused && collectable ? focused.id : null);
     const rows: any[] = contract.installments.filter((i: any) => typeOf(i) === tab);
+    const [rescheduling, setRescheduling] = useState(false);
+    const openRows = rows.filter((r) => r.status !== "cancelled" && num(r.remaining) > 0.005);
+    const canReschedule = contract.status === "active" && !contract.refund_plan?.closes_contract && can("create") && openRows.length > 0;
     const hasServicesPlan = contract.installments.some((i: any) => i.type === "services") || num(contract.services_down_amount) > 0;
 
     const downs = downPayments(contract);
@@ -123,16 +127,23 @@ export default function PaymentsPanel({ contract, onChange, focus, onPrint, onVo
     return (
         <section className="space-y-4">
             {hasServicesPlan && (
-                <Segmented<"crops" | "services"> label="خطة الأقساط" value={tab} onChange={(t) => { setTab(t); setOpen(null); }}
+                <Segmented<"crops" | "services"> label="خطة الأقساط" value={tab} onChange={(t) => { setTab(t); setOpen(null); setRescheduling(false); }}
                     options={[{ value: "crops", label: "أقساط المحاصيل" }, { value: "services", label: "أقساط الخدمات" }]} />
             )}
             {rows.length > 0 && (
                 <div className="space-y-1">
-                    <SeasonStrip tall rows={rows} active={open} onPick={(r) => setOpen(collectable && num(r.remaining) > 0.005 ? r.id : null)} />
+                    <SeasonStrip tall rows={rows} active={open} onPick={(r: any) => setOpen(collectable && r.status !== "cancelled" && num(r.remaining) > 0.005 ? r.id : null)} />
                     <p className="flex justify-between text-xs tabular-nums text-muted-foreground"><span>{rows[0]?.due_date}</span><span>اضغط على أي قسط علشان تحصله</span><span>{rows[rows.length - 1]?.due_date}</span></p>
                 </div>
             )}
             {rows.length === 0 && <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">لا توجد أقساط في الخطة دي.</p>}
+
+            {canReschedule && (rescheduling
+                ? <RescheduleForm key={tab} contract={contract} type={tab} rows={openRows}
+                    onCancel={() => setRescheduling(false)}
+                    onDone={(fresh) => { setRescheduling(false); onChange(fresh); }} />
+                : <Button variant="outline" className="h-10 gap-1.5 rounded-xl" onClick={() => { setOpen(null); setRescheduling(true); }}><CalendarClock className="h-4 w-4" />إعادة جدولة المتبقي</Button>
+            )}
 
             {downs.filter((d) => d.key === tab).map((d) => (
                 <div key={d.key} className="flex items-center gap-3 rounded-xl border border-[#2F7D4F]/30 bg-[#F0F7F2] p-3 dark:bg-emerald-950/30">
@@ -147,7 +158,7 @@ export default function PaymentsPanel({ contract, onChange, focus, onPrint, onVo
 
             <ol className="space-y-2">
                 {rows.map((r, index) => {
-                    const late = isLate(r);
+                    const late = r.status !== "cancelled" && isLate(r);
                     const done = r.status === "paid";
                     const active = open === r.id;
                     return (
@@ -159,7 +170,7 @@ export default function PaymentsPanel({ contract, onChange, focus, onPrint, onVo
                                     <p className={`text-xs ${late ? "font-bold text-[#B4432E]" : "text-muted-foreground"}`}>{late ? "متأخر، كان يستحق" : "يستحق"} {r.due_date}{r.promised_at ? `، موعد السداد ${r.promised_at.slice(0, 10)}` : ""}</p>
                                     {r.note && <p className="text-xs text-muted-foreground">{r.note}</p>}
                                 </div>
-                                {collectable && r.remaining > 0.005
+                                {collectable && r.status !== "cancelled" && r.remaining > 0.005
                                     ? <Button size="sm" variant={active ? "outline" : "default"} className={active ? "rounded-lg" : primaryClass} aria-expanded={active} onClick={() => setOpen(active ? null : r.id)}>{active ? "إغلاق" : "تحصيل"}</Button>
                                     : <span className="text-xs font-bold text-muted-foreground">{STATUS[r.status] ?? r.status}</span>}
                             </div>
