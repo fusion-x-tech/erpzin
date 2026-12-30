@@ -7,7 +7,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { fmt, METHODS, num, type Method } from "@/services/agriPayments";
-import { PAPER, PRESETS, SECTIONS, useCompany, usePrintSettings, type Company, type Paper, type PrintSettings, type Section } from "./printSettings";
+import { PAPER, PRESETS, SECTIONS, useCompany, usePrintSettings, type Company, type Ink, type Paper, type PrintSettings, type Section } from "./printSettings";
+import { EXACT, Figures, Letterhead, pageFooter, PrintTable, SectionTitle, Sheet, SignBox } from "./printKit";
 import { downPayments } from "./useVoucherPrint";
 import { activePlots } from "./landReturn";
 import { Chip, Field, inputClass, primaryClass, Segmented } from "./shared";
@@ -16,28 +17,16 @@ import { tafqeet } from "./tafqeet";
 const METHOD = (m?: string) => METHODS[m as Method] ?? "—";
 const STATUS: Record<string, string> = { paid: "مدفوع", partial: "جزئي", pending: "مستحق", cancelled: "ملغي" };
 
-function Table({ title, head, rows, foot }: { title?: string; head: string[]; rows: React.ReactNode[][]; foot?: React.ReactNode[] }) {
-    if (!rows.length) return null;
-    const cell = "border border-[#cfd6d1] px-[.6em] py-[.35em] text-start";
+function Party({ title, items }: { title: string; items: [string, React.ReactNode][] }) {
     return (
-        <section className="space-y-[.4em]">
-            {title && <h2 className="break-after-avoid text-[1.1em] font-extrabold text-[#0F3D3E]">{title}</h2>}
-            <table className="w-full border-collapse tabular-nums">
-                <thead className="table-header-group"><tr>{head.map((h) => <th key={h} className={`${cell} bg-[#eaf3ed] font-bold`}>{h}</th>)}</tr></thead>
-                <tbody>{rows.map((r, i) => <tr key={i} className="break-inside-avoid">{r.map((v, x) => <td key={x} className={cell}>{v ?? "—"}</td>)}</tr>)}</tbody>
-                {foot && <tfoot className="table-row-group"><tr>{foot.map((v, i) => <td key={i} className={`${cell} bg-[#f5f7f5] font-extrabold`}>{v}</td>)}</tr></tfoot>}
-            </table>
-        </section>
-    );
-}
-
-function Pairs({ items }: { items: [string, React.ReactNode][] }) {
-    return (
-        <dl className="grid grid-cols-2 gap-x-[2em]">
-            {items.filter(([, v]) => v !== null && v !== undefined && v !== "").map(([k, v]) => (
-                <div key={k} className="flex justify-between gap-3 border-b border-[#e3e8e4] py-[.35em]"><dt className="text-[#5c655f]">{k}</dt><dd className="text-end font-bold">{v}</dd></div>
-            ))}
-        </dl>
+        <div className="border border-[color:var(--line)]">
+            <p className="bg-[color:var(--tint)] px-[.9em] py-[.35em] font-extrabold text-[color:var(--ink)]">{title}</p>
+            <dl className="space-y-[.15em] px-[.9em] py-[.5em]">
+                {items.filter(([, v]) => v !== null && v !== undefined && v !== "").map(([k, v]) => (
+                    <div key={k} className="flex gap-[.6em]"><dt className="w-[5.5em] shrink-0 text-[color:var(--soft)]">{k}</dt><dd className="font-bold">{v}</dd></div>
+                ))}
+            </dl>
+        </div>
     );
 }
 
@@ -77,66 +66,84 @@ export function ContractDocument({ contract: c, settings, company, item }: { con
             [String(p.paid_at ?? "").slice(0, 10), `قسط ${r.type === "services" ? "خدمات" : "محاصيل"}`, METHOD(p.payment_method), p.receipt_number, fmt(p.amount)])),
     ].sort((a, b) => String(a[0]).localeCompare(String(b[0])));
 
+    const refunded = num(c.refunded_amount);
+    const cancelled = c.status === "cancelled";
+
     return (
-        <article dir="rtl" className="space-y-[1.3em] bg-white leading-relaxed text-[#1c2b26]" style={{ fontSize: `${(12 * settings.scale) / 100}px` }}>
-            {on("company") && company.name && (
-                <header className="flex items-center justify-between gap-4 border-b-2 border-[#174C3C] pb-[.8em]">
-                    <div>
-                        <p className="text-[1.5em] font-black text-[#174C3C]">{company.name}</p>
-                        <p className="text-[#5c655f]">{[company.address, company.phone].filter(Boolean).join("، ")}</p>
-                        {(company.taxId || company.register) && <p className="text-[#5c655f]">{[company.taxId && `ض: ${company.taxId}`, company.register && `س.ت: ${company.register}`].filter(Boolean).join("، ")}</p>}
-                    </div>
-                    {company.logo && <img src={company.logo} alt="" className="h-[5em] max-w-[12em] object-contain" />}
-                </header>
-            )}
-            <div className="text-center">
-                <h1 className="text-[1.7em] font-black">{settings.title || PRESETS.full.title}</h1>
-                <p className="text-[#5c655f]">رقم <bdi dir="ltr" className="font-bold text-[#1c2b26]">{c.contract_number}</bdi>{c.status === "cancelled" ? " (ملغي)" : ""}</p>
-                {item && <p className="mt-[.3em] text-[1.15em] font-bold text-[#174C3C]">{item.type === "crops" ? "محصول" : "خدمة"}: {item.name}</p>}
+        <Sheet ink={settings.ink} fontSize={`${(12 * settings.scale) / 100}px`} className="space-y-[1.5em]">
+            {cancelled && <p aria-hidden className="pointer-events-none absolute start-1/2 top-[22em] -translate-x-[-50%] -rotate-[24deg] text-[9em] font-extrabold leading-none text-[#B4432E] opacity-[.13]">ملغي</p>}
+            {on("company") && company.name && <Letterhead company={company} />}
+            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-[1em]">
+                <p className="text-[color:var(--soft)]">رقم العقد<bdi dir="ltr" className="block w-fit text-[1.1em] font-extrabold text-[#17211C]">{c.contract_number}</bdi></p>
+                <div className="text-center">
+                    <h1 className="text-[1.9em] font-extrabold leading-tight !text-[color:var(--ink)]">{settings.title || PRESETS.full.title}</h1>
+                    {item && <p className="text-[1.1em] font-bold text-[color:var(--accent)]">{item.type === "crops" ? "محصول" : "خدمة"}: {item.name}</p>}
+                    {cancelled && <p className="font-bold text-[#B4432E]">العقد ملغي</p>}
+                </div>
+                <p className="text-end text-[color:var(--soft)]">تاريخ العقد<b className="block text-[1.1em] tabular-nums text-[#17211C]">{c.start_date}</b></p>
             </div>
 
-            {on("parties") && <Pairs items={[["العميل", c.customer?.name], ["الهاتف", c.customer?.phone], ["بداية العقد", c.start_date], ["المندوب", c.sales_representative?.name], ["الفرع", c.branch], ["ملاحظات", c.notes]]} />}
-            {item && <Table title={item.type === "crops" ? "بيانات المحصول" : "بيانات الخدمة"}
+            {on("parties") && (
+                <div className="grid break-inside-avoid grid-cols-2 gap-[1em]">
+                    <Party title="الطرف الأول: الشركة" items={[["الاسم", company.name], ["الهاتف", company.phone && <bdi dir="ltr">{company.phone}</bdi>], ["الفرع", c.branch], ["المندوب", c.sales_representative?.name]]} />
+                    <Party title="الطرف الثاني: العميل" items={[["الاسم", c.customer?.name], ["الهاتف", c.customer?.phone && <bdi dir="ltr">{c.customer.phone}</bdi>], ["ملاحظات", c.notes]]} />
+                </div>
+            )}
+
+            {item && <PrintTable title={item.type === "crops" ? "بيانات المحصول" : "بيانات الخدمة"} money={[item.type === "crops" ? 4 : 1]}
                 head={item.type === "crops" ? ["المكان", "القطعة", "المحصول", "الفدادين", "السعر"] : ["الخدمة", "السعر"]}
                 rows={[item.type === "crops" ? [item.plot.location_name, item.plot.plot_number, item.name, fmt(item.feddan), fmt(item.price)] : [item.name, fmt(item.price)]]} />}
-            {item && on("totals") && <p>السعر كتابةً: <b>فقط {tafqeet(item.price)} لا غير</b></p>}
+            {item && on("totals") && <p className="border-s-[.28em] border-[color:var(--accent)] ps-[.7em]">السعر كتابةً: <b>فقط {tafqeet(item.price)} لا غير</b></p>}
+
             {!item && on("totals") && (
-                <section className="space-y-[.4em]">
-                    <Pairs items={[["إجمالي المحاصيل", fmt(c.crops_total)], ["إجمالي الخدمات", fmt(c.services_total)], ["اتخصم قبل كده عن أرض راجعة", num(c.returned_total) > 0 ? fmt(c.returned_total) : null], ["إجمالي العقد", fmt(grand)], ["المدفوع", fmt(c.paid_amount)],
-                    ["المسترد للعميل", num(c.refunded_amount) > 0 ? fmt(c.refunded_amount) : null], ["المتبقي على العميل", fmt(c.remaining_amount)]]} />
-                    <p>إجمالي العقد كتابةً: <b>فقط {tafqeet(grand)} لا غير</b></p>
+                <section className="break-inside-avoid space-y-[.7em]">
+                    <Figures items={[
+                        { label: "إجمالي العقد", value: fmt(grand), strong: true },
+                        { label: "المدفوع", value: fmt(c.paid_amount) },
+                        ...(refunded > 0 ? [{ label: "رجع للعميل", value: fmt(refunded) }] : []),
+                        { label: "المتبقي على العميل", value: fmt(c.remaining_amount) },
+                    ]} />
+                    <p className="border-s-[.28em] border-[color:var(--accent)] ps-[.7em]">إجمالي العقد كتابةً: <b>فقط {tafqeet(grand)} لا غير</b></p>
+                    <p className="text-[color:var(--soft)]">
+                        محاصيل <b className="text-[#17211C]">{fmt(c.crops_total)}</b>، خدمات <b className="text-[#17211C]">{fmt(c.services_total)}</b>
+                        {num(c.returned_total) > 0 && <>، واتخصم قبل كده عن أرض راجعة <b className="text-[#17211C]">{fmt(c.returned_total)}</b></>}
+                    </p>
                 </section>
             )}
-            {!item && on("land") && <Table title="الأرض والمحاصيل" head={["المكان", "القطعة", "المحصول", "الفدادين", "السعر"]}
+            {!item && on("land") && <PrintTable title="الأرض والمحاصيل" money={[4]} head={["المكان", "القطعة", "المحصول", "الفدادين", "السعر"]}
                 rows={activePlots(c).flatMap((p: any) => p.crops.map((x: any) => [p.location_name, p.plot_number, x.product_name, fmt(x.feddan), fmt(x.total_price)]))}
                 foot={["الإجمالي", "", "", fmt(activePlots(c).reduce((s: number, p: any) => s + num(p.feddan), 0)), fmt(items.filter((x) => x.type === "crops").reduce((s, x) => s + x.price, 0))]} />}
-            {!item && on("services") && <Table title="الخدمات" head={["الخدمة", "السعر"]} rows={c.services.map((s: any) => [s.service_name, fmt(s.price)])} foot={["الإجمالي", fmt(c.services_total)]} />}
+            {!item && on("services") && <PrintTable title="الخدمات" money={[1]} head={["الخدمة", "السعر"]} rows={c.services.map((s: any) => [s.service_name, fmt(s.price)])} foot={["الإجمالي", fmt(c.services_total)]} />}
             {on("schedule") && (type ? [type] : ["crops", "services"]).map((kind) => {
                 const rows = c.installments.filter((i: any) => (i.type ?? "crops") === kind && i.status !== "cancelled");
-                return <Table key={kind} title={`${kind === "crops" ? "أقساط المحاصيل" : "أقساط الخدمات"}${shared}`} head={["#", "الاستحقاق", "القيمة", "المدفوع", "الحالة"]}
-                    rows={rows.map((r: any, i: number) => [i + 1, r.due_date, fmt(r.amount), fmt(r.paid_amount), STATUS[r.status]])} />;
+                const sum = (k: string) => fmt(rows.reduce((s: number, r: any) => s + num(r[k]), 0));
+                return <PrintTable key={kind} title={`${kind === "crops" ? "أقساط المحاصيل" : "أقساط الخدمات"}${shared}`} money={[2, 3, 4]} head={["القسط", "تاريخ الاستحقاق", "القيمة", "المدفوع", "الباقي", "الحالة"]}
+                    rows={rows.map((r: any, i: number) => [i + 1, r.due_date, fmt(r.amount), fmt(r.paid_amount), fmt(r.remaining), STATUS[r.status]])}
+                    foot={["الإجمالي", `${rows.length} قسط`, sum("amount"), sum("paid_amount"), sum("remaining"), ""]} />;
             })}
-            {on("payments") && <Table title={`سجل التحصيلات${shared}`} head={["التاريخ", "البيان", "الطريقة", "رقم الإيصال", "المبلغ"]} rows={payments} foot={["الإجمالي", "", "", "", fmt(collected)]} />}
-            {!item && on("refunds") && c.land_returns?.length > 0 && <Table title="أرض رجعت من العميل" head={["التاريخ", "المكان", "القطعة", "الفدادين", "قيمتها", "الراجع للعميل"]}
+            {on("payments") && <PrintTable title={`سجل التحصيلات${shared}`} money={[4]} head={["التاريخ", "البيان", "الطريقة", "رقم الإيصال", "المبلغ"]} rows={payments} foot={["الإجمالي", "", "", "", fmt(collected)]} />}
+            {!item && on("refunds") && c.land_returns?.length > 0 && <PrintTable title="أرض رجعت من العميل" money={[4, 5]} head={["التاريخ", "المكان", "القطعة", "الفدادين", "قيمتها", "الراجع للعميل"]}
                 rows={c.land_returns.map((r: any) => [r.return_date, r.location_name, r.plot_number, fmt(r.feddan), fmt(r.value), fmt(r.refund_amount)])}
                 foot={["الإجمالي", "", "", ...["feddan", "value", "refund_amount"].map((k) => fmt(c.land_returns.reduce((s: number, r: any) => s + num(r[k]), 0)))]} />}
-            {!item && on("refunds") && plan && <Table title="خطة الاسترجاع للعميل" head={["#", "الاستحقاق", "القيمة", "المصروف", "الحالة"]}
-                rows={plan.installments.map((r: any) => [r.sequence, r.due_date, fmt(r.amount), fmt(r.paid_amount), r.status === "paid" ? "اتصرف" : STATUS[r.status]])} foot={["", "الإجمالي", fmt(plan.total), fmt(plan.paid), ""]} />}
-            {!item && on("refunds") && <Table title="مبالغ اتصرفت للعميل" head={["التاريخ", "الطريقة", "رقم السند", "المبلغ"]}
-                rows={c.refunds.map((r: any) => [String(r.refunded_at ?? "").slice(0, 10), METHOD(r.payment_method), r.receipt_number, fmt(r.amount)])} foot={["الإجمالي", "", "", fmt(c.refunded_amount)]} />}
+            {!item && on("refunds") && plan && <PrintTable title="جدول رد المبالغ للعميل" money={[2, 3, 4]} head={["الدفعة", "تاريخ الاستحقاق", "القيمة", "المصروف", "الباقي", "الحالة"]}
+                rows={plan.installments.map((r: any) => [r.sequence, r.due_date, fmt(r.amount), fmt(r.paid_amount), fmt(r.remaining), r.status === "paid" ? "اتصرف" : STATUS[r.status]])}
+                foot={["الإجمالي", "", fmt(plan.total), fmt(plan.paid), fmt(plan.remaining), ""]} />}
+            {!item && on("refunds") && <PrintTable title="مبالغ اتصرفت للعميل" money={[3]} head={["التاريخ", "الطريقة", "رقم السند", "المبلغ"]}
+                rows={c.refunds.map((r: any) => [String(r.refunded_at ?? "").slice(0, 10), METHOD(r.payment_method), r.receipt_number, fmt(r.amount)])} foot={["الإجمالي", "", "", fmt(refunded)]} />}
             {on("terms") && settings.terms.trim() && (
-                <section className="space-y-[.4em]">
-                    <h2 className="break-after-avoid text-[1.1em] font-extrabold text-[#0F3D3E]">الشروط والأحكام</h2>
-                    <p className="whitespace-pre-line">{settings.terms}</p>
+                <section className="space-y-[.6em]">
+                    <SectionTitle>الشروط والأحكام</SectionTitle>
+                    <ol className="list-inside list-decimal space-y-[.3em] marker:font-extrabold">{settings.terms.split("\n").filter((t) => t.trim()).map((t, i) => <li key={i} className="break-inside-avoid">{t.replace(/^\s*(\d+\s*[-.)]|[-•])\s*/, "")}</li>)}</ol>
                 </section>
             )}
             {on("signatures") && (
-                <div className="grid break-inside-avoid grid-cols-2 gap-[4em] pt-[4em]">
-                    <p className="border-t border-[#1c2b26] pt-[.5em]">توقيع العميل</p>
-                    <p className="border-t border-[#1c2b26] pt-[.5em]">توقيع الشركة</p>
+                <div className="grid break-inside-avoid grid-cols-[1fr_9em_1fr] items-stretch gap-[1em] pt-[1em]">
+                    <SignBox title="الطرف الأول" name={company.name} />
+                    <div className="grid place-items-center"><span className="grid h-[8em] w-[8em] place-items-center rounded-full border border-dashed border-[color:var(--line)] text-[.9em] text-[color:var(--soft)]">ختم الشركة</span></div>
+                    <SignBox title="الطرف الثاني" name={c.customer?.name} />
                 </div>
             )}
-        </article>
+        </Sheet>
     );
 }
 
@@ -158,7 +165,7 @@ export default function ContractPrintDialog({ contract, preset, initialScope = "
     const print = useReactToPrint({
         contentRef: ref,
         documentTitle: `${settings.title} ${contract.contract_number}${chosen.length === 1 ? ` ${chosen[0].name}` : ""}`,
-        pageStyle: `@page { size: ${settings.paper}; margin: 12mm; } body { print-color-adjust: exact; -webkit-print-color-adjust: exact; }`,
+        pageStyle: `@page { size: ${settings.paper}; margin: 12mm 12mm 16mm; ${pageFooter(`${settings.title} ${contract.contract_number}`)} } ${EXACT}`,
     });
     const toggle = (s: Section) => update({ sections: settings.sections.includes(s) ? settings.sections.filter((x) => x !== s) : [...settings.sections, s] });
     const same = (list: Section[]) => list.length === settings.sections.length && list.every((s) => settings.sections.includes(s));
@@ -205,6 +212,9 @@ export default function ContractPrintDialog({ contract, preset, initialScope = "
                         </Field>
                         <Field label="مقاس الورق">
                             <Segmented<Paper> label="مقاس الورق" value={settings.paper} onChange={(paper) => update({ paper })} options={(Object.keys(PAPER) as Paper[]).map((p) => ({ value: p, label: PAPER[p] }))} />
+                        </Field>
+                        <Field label="الألوان">
+                            <Segmented<Ink> label="ألوان الطباعة" value={settings.ink} onChange={(ink) => update({ ink })} options={[{ value: "color", label: "ملون" }, { value: "mono", label: "توفير حبر" }]} />
                         </Field>
                         <Field label="حجم الخط">
                             <div className="flex items-center gap-3">

@@ -1,4 +1,5 @@
 import api from "@/lib/api";
+import type { CustomerBoard } from "@/components/agri/customerBoard";
 
 export type PaymentFrequency = "monthly" | "quarterly" | "half_yearly" | "yearly";
 
@@ -307,6 +308,11 @@ export const agriService = {
   },
   async getReport(params: Record<string, string | number>): Promise<AgriReport> {
     const r = await api.get("/agri/reports", { params });
+    return r.data.data;
+  },
+  /** مين عليه إيه في الشهر (YYYY-MM) */
+  async getCustomerBoard(month: string): Promise<CustomerBoard> {
+    const r = await api.get("/agri/customers", { params: { month } });
     return r.data.data;
   },
   async payInstallment(

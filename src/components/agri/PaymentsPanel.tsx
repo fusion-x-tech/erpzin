@@ -101,6 +101,10 @@ export default function PaymentsPanel({ contract, onChange, focus, onPrint, onVo
     const [tab, setTab] = useState<"crops" | "services">(focused ? typeOf(focused) : "crops");
     const [open, setOpen] = useState<number | null>(focused && collectable ? focused.id : null);
     const rows: any[] = contract.installments.filter((i: any) => typeOf(i) === tab);
+    // العقد بيتلغى أو اتلغى: الأقساط اللي مادفعهاش مالهاش لازمة قدام المستخدم
+    const stopped = contract.status !== "active" || Boolean(contract.refund_plan?.open && contract.refund_plan.closes_contract);
+    const [showStopped, setShowStopped] = useState(false);
+    const unpaid = stopped ? rows.filter((r) => !(r.payments ?? []).length) : [];
     const [rescheduling, setRescheduling] = useState(false);
     const openRows = rows.filter((r) => r.status !== "cancelled" && num(r.remaining) > 0.005);
     const canReschedule = contract.status === "active" && !contract.refund_plan?.closes_contract && can("create") && openRows.length > 0;
@@ -130,7 +134,7 @@ export default function PaymentsPanel({ contract, onChange, focus, onPrint, onVo
                 <Segmented<"crops" | "services"> label="خطة الأقساط" value={tab} onChange={(t) => { setTab(t); setOpen(null); setRescheduling(false); }}
                     options={[{ value: "crops", label: "أقساط المحاصيل" }, { value: "services", label: "أقساط الخدمات" }]} />
             )}
-            {rows.length > 0 && (
+            {rows.length > 0 && !stopped && (
                 <div className="space-y-1">
                     <SeasonStrip tall rows={rows} active={open} onPick={(r: any) => setOpen(collectable && r.status !== "cancelled" && num(r.remaining) > 0.005 ? r.id : null)} />
                     <p className="flex justify-between text-xs tabular-nums text-muted-foreground"><span>{rows[0]?.due_date}</span><span>اضغط على أي قسط علشان تحصله</span><span>{rows[rows.length - 1]?.due_date}</span></p>
@@ -156,9 +160,16 @@ export default function PaymentsPanel({ contract, onChange, focus, onPrint, onVo
                 </div>
             ))}
 
+            {unpaid.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed px-4 py-2 text-sm">
+                    <p>{unpaid.length === 1 ? "قسط واحد وقف" : `${unpaid.length} قسط وقفوا`} مع إلغاء العقد، بقيمة <b className="tabular-nums">{fmt(unpaid.reduce((sum, r) => sum + num(r.amount), 0))}</b>. مش مطلوبين من العميل.</p>
+                    <Button variant="ghost" className="h-10" aria-expanded={showStopped} onClick={() => setShowStopped(!showStopped)}>{showStopped ? "إخفاء" : "عرضهم"}</Button>
+                </div>
+            )}
             <ol className="space-y-2">
                 {rows.map((r, index) => {
-                    const late = r.status !== "cancelled" && isLate(r);
+                    if (unpaid.includes(r) && !showStopped) return null;
+                    const late = !stopped && r.status !== "cancelled" && isLate(r);
                     const done = r.status === "paid";
                     const active = open === r.id;
                     return (

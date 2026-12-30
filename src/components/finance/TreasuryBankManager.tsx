@@ -34,6 +34,7 @@ import { currencyService } from '@/services/CurrencyService';
 import { branchService } from '@/services/BranchService';
 import { bankService } from '@/services/BankService';
 import type { TreasuryFormData, Currency, TreasuryResponse, Treasury, Branch } from '@/types/treasury';
+import TreasuryMovements from './TreasuryMovements';
 import type { Bank, Movement, MovementResponse } from '@/types/bank';
 import { format } from 'date-fns';
 import { cn } from '@/lib/utils';
@@ -143,21 +144,11 @@ const TreasuryBankManager: React.FC<TreasuryBankManagerProps> = ({ language }) =
   const banks = banksData || [];
 
 
-  // Fetch movements
-  const { data: treasuryMovementsData, isLoading: loadingTreasuryMovements } = useQuery({
-    queryKey: ['treasury-movements', currentPage, perPage],
-    queryFn: async () => {
-      const response = await api.post('/treasury-movement/index', {
-        filters: {},
-        orderBy: 'date',
-        orderByDirection: 'desc',
-        perPage: perPage,
-        paginate: true
-      });
-      return response.data as MovementResponse;
-    }
+  // عدد الحركات بس للكارت اللي فوق؛ القايمة نفسها في TreasuryMovements
+  const { data: treasuryMovementsData } = useQuery({
+    queryKey: ['treasury-movements', 'count'],
+    queryFn: async () => (await api.post('/treasury-movement/index', { filters: {}, perPage: 1, paginate: true })).data as MovementResponse,
   });
-  const treasuryMovements = treasuryMovementsData?.data || [];
   const treasuryMovementsMeta = treasuryMovementsData?.meta || {};
 
   const { data: bankMovementsData, isLoading: loadingBankMovements } = useQuery({
@@ -444,7 +435,7 @@ const TreasuryBankManager: React.FC<TreasuryBankManagerProps> = ({ language }) =
   };
 
   const getTotalTreasuryBalance = () => {
-    return treasuries.reduce((sum: number, t: Treasury) => sum + (t.total_balance || 0), 0);
+    return treasuries.reduce((sum: number, t: Treasury) => sum + Number(t.balance || 0), 0);
   };
 
   const getTotalBankBalance = () => {
@@ -724,7 +715,7 @@ const TreasuryBankManager: React.FC<TreasuryBankManagerProps> = ({ language }) =
               <div>
                 <p className="text-sm text-muted-foreground">{language === 'ar' ? 'إجمالي الحركات' : 'Total Movements'}</p>
                 <p className="text-2xl font-bold text-indigo-600">
-                  {(treasuryMovementsMeta.total || 0) + (bankMovementsMeta.total || 0)}
+                  {Number(treasuryMovementsMeta.total || 0) + Number(bankMovementsMeta.total || 0)}
                 </p>
               </div>
             </div>
@@ -1023,111 +1014,8 @@ const TreasuryBankManager: React.FC<TreasuryBankManagerProps> = ({ language }) =
           </div>
         </TabsContent>
 
-        {/* Treasury Movements Tab (زي ما هو) */}
         <TabsContent value="treasury-movements">
-          <Card>
-            <CardHeader>
-              <div className="flex justify-between items-center">
-                <CardTitle>{language === 'ar' ? 'حركات الخزينة' : 'Treasury Movements'}</CardTitle>
-                <div className="flex items-center gap-2">
-                  <Select value={perPage.toString()} onValueChange={(v) => { setPerPage(parseInt(v)); setCurrentPage(1); }}>
-                    <SelectTrigger className="w-20">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="10">10</SelectItem>
-                      <SelectItem value="20">20</SelectItem>
-                      <SelectItem value="50">50</SelectItem>
-                      <SelectItem value="100">100</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent className="p-0">
-              <ScrollArea className="h-[400px]">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>{language === 'ar' ? 'التاريخ' : 'Date'}</TableHead>
-                      <TableHead>{language === 'ar' ? 'النوع' : 'Type'}</TableHead>
-                      <TableHead>{language === 'ar' ? 'من' : 'From'}</TableHead>
-                      <TableHead>{language === 'ar' ? 'إلى' : 'To'}</TableHead>
-                      <TableHead>{language === 'ar' ? 'المبلغ' : 'Amount'}</TableHead>
-                      <TableHead>{language === 'ar' ? 'العملة' : 'Currency'}</TableHead>
-                      <TableHead>{language === 'ar' ? 'ملاحظات' : 'Notes'}</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {loadingTreasuryMovements ? (
-                      <TableRow>
-                        <TableCell colSpan={7} className="text-center py-8">
-                          {language === 'ar' ? 'جاري التحميل...' : 'Loading...'}
-                        </TableCell>
-                      </TableRow>
-                    ) : treasuryMovements.length === 0 ? (
-                      <TableRow>
-                        <TableCell colSpan={7} className="text-center py-8 text-muted-foreground">
-                          {language === 'ar' ? 'لا توجد حركات' : 'No movements'}
-                        </TableCell>
-                      </TableRow>
-                    ) : treasuryMovements.map((movement: Movement) => (
-                      <TableRow key={movement.id}>
-                        <TableCell>{formatDate(movement.date)}</TableCell>
-                        <TableCell>
-                          <Badge variant="outline">
-                            {getMovementTypeLabel(movement.type)}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>{getMovementSource(movement)}</TableCell>
-                        <TableCell>{getMovementDestination(movement)}</TableCell>
-                        <TableCell className="font-bold">{formatAmount(movement.amount)}</TableCell>
-                        <TableCell>
-                          <Badge variant="outline">{movement.currency}</Badge>
-                        </TableCell>
-                        <TableCell className="max-w-48 truncate">{movement.notes || '-'}</TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </ScrollArea>
-            </CardContent>
-            {treasuryMovementsMeta.last_page as number > 1 && (
-              <CardContent className="border-t py-4">
-                <div className="flex items-center justify-between">
-                  <div className="text-sm text-muted-foreground">
-                    {language === 'ar'
-                      ? `عرض ${treasuryMovementsMeta.from || 0} إلى ${treasuryMovementsMeta.to || 0} من ${treasuryMovementsMeta.total || 0}`
-                      : `Showing ${treasuryMovementsMeta.from || 0} to ${treasuryMovementsMeta.to || 0} of ${treasuryMovementsMeta.total || 0}`
-                    }
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
-                      disabled={currentPage === 1}
-                    >
-                      <ChevronRight size={16} />
-                      {language === 'ar' ? 'السابق' : 'Previous'}
-                    </Button>
-                    <span className="text-sm">
-                      {currentPage} / {treasuryMovementsMeta.last_page as number}
-                    </span>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setCurrentPage(prev => Math.min(treasuryMovementsMeta.last_page as number, prev + 1))}
-                      disabled={currentPage === treasuryMovementsMeta.last_page}
-                    >
-                      {language === 'ar' ? 'التالي' : 'Next'}
-                      <ChevronLeft size={16} />
-                    </Button>
-                  </div>
-                </div>
-              </CardContent>
-            )}
-          </Card>
+          <TreasuryMovements language={language} treasuries={treasuries} formatAmount={formatAmount} />
         </TabsContent>
 
         {/* Bank Movements Tab (زي ما هو) */}
@@ -1514,7 +1402,7 @@ const TreasuryBankManager: React.FC<TreasuryBankManagerProps> = ({ language }) =
                 <SelectTrigger><SelectValue placeholder={language === 'ar' ? 'اختر...' : 'Select...'} /></SelectTrigger>
                 <SelectContent>
                   {(transactionType === 'treasury' ? treasuries : banks).map((item: Treasury | Bank) => {
-                    const balance = 'total_balance' in item ? (item as Treasury).total_balance : (item as Bank).balance;
+                    const balance = item.balance;
                     return (
                       <SelectItem key={item.id} value={item.id.toString()}>
                         {item.name} ({formatDefaultCurrency(Number(balance || 0))})
@@ -1628,7 +1516,7 @@ const TreasuryBankManager: React.FC<TreasuryBankManagerProps> = ({ language }) =
                   <SelectContent>
                     {treasuries.map((t: Treasury) => (
                       <SelectItem key={t.id} value={t.id.toString()}>
-                        {t.name} ({formatDefaultCurrency(Number(t.total_balance || 0))})
+                        {t.name} ({formatDefaultCurrency(Number(t.balance || 0))})
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -1669,7 +1557,7 @@ const TreasuryBankManager: React.FC<TreasuryBankManagerProps> = ({ language }) =
                   <SelectContent>
                     {getTransferToOptions().map((item: Treasury) => (
                       <SelectItem key={item.id} value={item.id.toString()}>
-                        {item.name} ({formatDefaultCurrency(Number(item.total_balance || 0))})
+                        {item.name} ({formatDefaultCurrency(Number(item.balance || 0))})
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -1705,7 +1593,7 @@ const TreasuryBankManager: React.FC<TreasuryBankManagerProps> = ({ language }) =
                   <SelectContent>
                     {getTransferToOptions().map((item: Treasury) => (
                       <SelectItem key={item.id} value={item.id.toString()}>
-                        {item.name} ({formatDefaultCurrency(Number(item.total_balance || 0))})
+                        {item.name} ({formatDefaultCurrency(Number(item.balance || 0))})
                       </SelectItem>
                     ))}
                   </SelectContent>

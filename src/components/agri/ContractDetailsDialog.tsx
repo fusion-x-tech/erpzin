@@ -47,6 +47,8 @@ export default function ContractDetailsDialog({ contractId, onClose, focus, init
     const c: any = query.data;
     const [printing, setPrinting] = useState<{ preset?: string; scope?: string } | null>(null);
     const [confirmCancel, setConfirmCancel] = useState(false);
+    const [tab, setTab] = useState<ContractTab>(initialTab);
+    const [returning, setReturning] = useState(false);
     const voucher = useVoucherPrint();
     const [latest, setLatest] = useState<ReceiptData | null>(null);
     const issued = (data: ReceiptData) => {
@@ -56,7 +58,7 @@ export default function ContractDetailsDialog({ contractId, onClose, focus, init
 
     const changed = (next: any) => {
         queryClient.setQueryData(key, next);
-        ["agri-contracts", "agri-locations", "agri-summary", "agri-report"].forEach((k) => queryClient.invalidateQueries({ queryKey: [k] }));
+        ["agri-contracts", "agri-locations", "agri-summary", "agri-report", "agri-customers", "treasury-movements", "journal-entries", "treasuries"].forEach((k) => queryClient.invalidateQueries({ queryKey: [k] }));
     };
     const cancel = useMutation({
         mutationFn: () => agriService.cancelContract(contractId),
@@ -116,10 +118,10 @@ export default function ContractDetailsDialog({ contractId, onClose, focus, init
                     </div>
                 </div>
 
-                <Tabs defaultValue={initialTab} dir="rtl" className="min-h-0 flex-1 overflow-y-auto p-4">
+                <Tabs value={tab} onValueChange={(v) => setTab(v as ContractTab)} dir="rtl" className="min-h-0 flex-1 overflow-y-auto p-4">
                     <TabsList className="grid h-11 w-full grid-cols-3">
                         <TabsTrigger value="payments" className="h-9">التحصيل</TabsTrigger>
-                        <TabsTrigger value="refund" className="h-9">الاسترجاع{c.refund_plan?.open && <span className="ms-2 h-2 w-2 rounded-full bg-[#E0A526]" />}</TabsTrigger>
+                        <TabsTrigger value="refund" className="h-9">الإلغاء والاسترجاع{c.refund_plan?.open && <span className="ms-2 h-2 w-2 rounded-full bg-[#E0A526]" />}</TabsTrigger>
                         <TabsTrigger value="details" className="h-9">التفاصيل</TabsTrigger>
                     </TabsList>
                     <TabsContent value="payments" className="space-y-4 pt-2">
@@ -129,7 +131,7 @@ export default function ContractDetailsDialog({ contractId, onClose, focus, init
                         <PaymentsPanel contract={c} onChange={changed} focus={focus} onPrint={voucher.print} onVoucher={issued} />
                     </TabsContent>
                     <TabsContent value="refund" className="pt-2">
-                        <RefundPanel contract={c} refundable={refundable} onChange={changed} onPrint={voucher.print} onVoucher={issued} onPrintAgreement={() => setPrinting({ preset: "refund" })} />
+                        <RefundPanel creating={returning} setCreating={setReturning} contract={c} refundable={refundable} onChange={changed} onPrint={voucher.print} onVoucher={issued} onPrintAgreement={() => setPrinting({ preset: "refund" })} />
                     </TabsContent>
                     <TabsContent value="details" className="space-y-4 pt-2">
                         <dl className="grid gap-x-6 sm:grid-cols-2">
@@ -175,8 +177,9 @@ export default function ContractDetailsDialog({ contractId, onClose, focus, init
                         </PopoverContent>
                     </Popover>
                     <span className="flex-1" />
-                    {c.status === "active" && !c.refund_plan?.open && can("delete") && (
-                        <Button variant="ghost" className="h-10 text-destructive" onClick={() => setConfirmCancel(true)}><Ban className="me-2 h-4 w-4" />إلغاء العقد</Button>
+                    {c.status === "active" && !c.refund_plan?.open && can(refundable > 0 ? "refund" : "delete") && (
+                        // العميل دافع: الإلغاء بيبدأ بتحديد اللي هيرجعله وعلى كام دفعة
+                        <Button variant="ghost" className="h-10 text-destructive" onClick={() => { if (refundable > 0) { setTab("refund"); setReturning(true); } else setConfirmCancel(true); }}><Ban className="me-2 h-4 w-4" />إلغاء العقد</Button>
                     )}
                 </footer>
 
@@ -185,14 +188,12 @@ export default function ContractDetailsDialog({ contractId, onClose, focus, init
                 <AlertDialog open={confirmCancel} onOpenChange={setConfirmCancel}>
                     <AlertDialogContent dir="rtl">
                         <AlertDialogHeader className="text-start sm:text-start">
-                            <AlertDialogTitle>{refundable > 0 ? "لازم ترجّع المحصل الأول" : "إلغاء العقد؟"}</AlertDialogTitle>
-                            <AlertDialogDescription>{refundable > 0
-                                ? `العميل دافع ${fmt(refundable)}. من تبويب "الاسترجاع" اعمل ارتجاع أرض واختار "الأرض كلها"، والعقد هيتقفل لوحده بعد آخر دفعة.`
-                                : "الأرض هترجع متاحة للحجز، وقيد العقد هيتعكس في الحسابات."}</AlertDialogDescription>
+                            <AlertDialogTitle>إلغاء العقد؟</AlertDialogTitle>
+                            <AlertDialogDescription>الأرض هترجع متاحة للحجز، وقيد العقد هيتعكس في الحسابات.</AlertDialogDescription>
                         </AlertDialogHeader>
                         <AlertDialogFooter className="gap-2">
-                            <AlertDialogCancel>{refundable > 0 ? "فهمت" : "رجوع"}</AlertDialogCancel>
-                            {refundable <= 0 && <AlertDialogAction className="bg-destructive text-destructive-foreground hover:bg-destructive/90" disabled={cancel.isPending} onClick={(e) => { e.preventDefault(); cancel.mutate(); }}>إلغاء العقد</AlertDialogAction>}
+                            <AlertDialogCancel>رجوع</AlertDialogCancel>
+                            <AlertDialogAction className="bg-destructive text-destructive-foreground hover:bg-destructive/90" disabled={cancel.isPending} onClick={(e) => { e.preventDefault(); cancel.mutate(); }}>إلغاء العقد</AlertDialogAction>
                         </AlertDialogFooter>
                     </AlertDialogContent>
                 </AlertDialog>

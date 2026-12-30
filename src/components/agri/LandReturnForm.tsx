@@ -69,7 +69,7 @@ export default function LandReturnForm({ contract, refundable, onChange, onCance
             if (x.feddan <= 0 || x.feddan > num(x.plot.feddan) + 0.0005) return `${name}: الفدادين من صفر إلى ${fmt(x.plot.feddan)}`;
             if (!closes && (x.refund < 0 || cents(x.refund) > cents(x.value))) return `${name}: الراجع للعميل من صفر إلى ${fmt(x.value)}`;
         }
-        if (!closes && pieces.length === plots.length && pieces.every((x) => num(x.plot.feddan) - x.feddan <= 0.0005)) return "اخترت كل القطع كاملة. اختار \"الأرض كلها\" من فوق";
+        if (!closes && pieces.length === plots.length && pieces.every((x) => num(x.plot.feddan) - x.feddan <= 0.0005)) return "اخترت كل القطع كاملة. اختار \"إلغاء العقد كله\" من فوق";
         if (amount < 0 || cents(amount) > cents(refundable)) return `العميل دافع ${fmt(refundable)}، مينفعش يرجعله أكتر منها`;
         if (amount === 0) return null;
         if (!Number.isInteger(n) || n < 1 || n > 120) return "عدد الدفعات من 1 إلى 120";
@@ -86,7 +86,7 @@ export default function LandReturnForm({ contract, refundable, onChange, onCance
             plots: closes ? [] : pieces.map((x) => ({ id: x.plot.id, feddan: x.feddan, refund_amount: x.refund })),
             schedule: rows.map((r) => ({ due_date: r.due_date, amount: num(r.amount) })),
         }),
-        onSuccess: (c) => { toast.success("الأرض رجعت المخزن والخصم اتسجل على العميل"); setConfirming(false); onChange(c); },
+        onSuccess: (c) => { toast.success(closes ? "اتلغى العقد والأرض رجعت المخزن" : "الأرض رجعت المخزن والخصم اتسجل على العميل"); setConfirming(false); onChange(c); },
         onError: (e) => { setConfirming(false); toast.error(apiErrorMessage(e, "تعذر تنفيذ الارتجاع")); },
     });
 
@@ -105,9 +105,9 @@ export default function LandReturnForm({ contract, refundable, onChange, onCance
                     <p className="text-sm">{progress.down > 0 && <>ومقدم <b className="tabular-nums">{fmt(progress.down)}</b>، </>}المتاح يرجعله <b className="tabular-nums">{fmt(refundable)}</b></p>
                 </section>
 
-                <Field label="إيه اللي هيرجع؟">
+                <Field label="عايز تعمل إيه؟">
                     <div role="radiogroup" aria-label="نوع الارتجاع" className="grid gap-2 sm:grid-cols-2">
-                        {([[true, "الأرض كلها", "التحصيل يقف، والعقد يتقفل بعد آخر دفعة للعميل."], [false, "قطع أحددها", "باقي الأرض تفضل معاه، وأقساطه تقل بقيمة اللي رجع."]] as const).map(([v, title, text]) => (
+                        {([[true, "إلغاء العقد كله", "كل الأرض ترجع، التحصيل يقف، والعقد يتقفل بعد آخر دفعة للعميل."], [false, "ارتجاع قطع بس", "باقي الأرض تفضل معاه، وأقساطه تقل بقيمة اللي رجع."]] as const).map(([v, title, text]) => (
                             <button key={title} type="button" role="radio" aria-checked={closes === v} onClick={() => { setCustom(null); setCloses(v); }}
                                 className={`rounded-xl border-2 p-3 text-start transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9A3B26] ${closes === v ? "border-[#9A3B26] bg-[#FBF1EE] dark:bg-[#9A3B26]/20" : "hover:border-[#9A3B26]/40"}`}>
                                 <span className="flex items-center justify-between font-bold">{title}{closes === v && <Check className="h-4 w-4 text-[#9A3B26]" />}</span>
@@ -212,15 +212,15 @@ export default function LandReturnForm({ contract, refundable, onChange, onCance
                     {custom && <button type="button" onClick={() => setCustom(null)} className="flex w-full items-center justify-center gap-1.5 border-t py-2.5 text-xs font-semibold text-muted-foreground hover:bg-muted"><RotateCcw className="h-3.5 w-3.5" />رجّع التقسيم المتساوي</button>}
                 </div>
                 <p aria-live="polite" className="min-h-5 text-center text-xs font-semibold text-destructive">{error}</p>
-                <Button type="submit" disabled={!!error || create.isPending} className={`h-12 w-full text-base ${outClass}`}>تنفيذ الارتجاع</Button>
-                <Button type="button" variant="ghost" className="h-10 w-full" onClick={onCancel}>إلغاء</Button>
+                <Button type="submit" disabled={!!error || create.isPending} className={`h-12 w-full text-base ${outClass}`}>{closes ? "إلغاء العقد" : "تنفيذ الارتجاع"}</Button>
+                <Button type="button" variant="ghost" className="h-10 w-full" onClick={onCancel}>رجوع</Button>
                 {amount > 0 && <p className="text-pretty text-center text-xs text-muted-foreground">الخزنة مش هتتأثر دلوقتي. كل دفعة بتخرج منها لما تصرفها.</p>}
             </div>
 
             <AlertDialog open={confirming} onOpenChange={setConfirming}>
                 <AlertDialogContent dir="rtl">
                     <AlertDialogHeader className="text-start sm:text-start">
-                        <AlertDialogTitle>{closes ? "ترجّع أرض العقد كلها؟" : `ترجّع ${pieces.map((x) => `قطعة ${x.plot.plot_number}`).join("، ")}؟`}</AlertDialogTitle>
+                        <AlertDialogTitle>{closes ? `تلغي عقد ${contract.customer?.name ?? ""}؟` : `ترجّع ${pieces.map((x) => `قطعة ${x.plot.plot_number}`).join("، ")}؟`}</AlertDialogTitle>
                         <AlertDialogDescription>
                             الأرض هتروح المخزن وتبقى متاحة للحجز فوراً، وهيتسجل خصم {fmt(effect.discount)} على العميل في الحسابات.
                             {amount > 0 ? ` العميل ياخد ${fmt(amount)} على ${rows.length === 1 ? "دفعة واحدة" : `${rows.length} دفعات`}.` : ` العميل مش هياخد فلوس${closes ? "، والعقد هيتقفل دلوقتي" : ""}، والارتجاع ده مينفعش يتوقف بعد كده.`}
@@ -228,7 +228,7 @@ export default function LandReturnForm({ contract, refundable, onChange, onCance
                     </AlertDialogHeader>
                     <AlertDialogFooter className="gap-2">
                         <AlertDialogCancel>رجوع</AlertDialogCancel>
-                        <AlertDialogAction className={outClass} disabled={create.isPending} onClick={(e) => { e.preventDefault(); create.mutate(); }}>{create.isPending ? "جاري التنفيذ..." : "تنفيذ الارتجاع"}</AlertDialogAction>
+                        <AlertDialogAction className={outClass} disabled={create.isPending} onClick={(e) => { e.preventDefault(); create.mutate(); }}>{create.isPending ? "جاري التنفيذ..." : closes ? "إلغاء العقد" : "تنفيذ الارتجاع"}</AlertDialogAction>
                     </AlertDialogFooter>
                 </AlertDialogContent>
             </AlertDialog>

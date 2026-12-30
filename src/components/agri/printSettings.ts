@@ -40,6 +40,9 @@ export type Paper = keyof typeof PAPER;
 export const VOUCHER_PAPER = { A5: "A5", A4: "A4 نسختين", roll: "رول 80mm" } as const;
 export type VoucherPaper = keyof typeof VOUCHER_PAPER;
 
+/** ألوان، أو خطوط بس علشان الحبر */
+export type Ink = "color" | "mono";
+
 export const PRESETS: Record<string, { label: string; title: string; sections: Section[] }> = {
     full: { label: "العقد كامل", title: "عقد استثمار زراعي", sections: ["company", "parties", "totals", "land", "services", "schedule", "terms", "signatures"] },
     statement: { label: "كشف حساب", title: "كشف حساب عميل", sections: ["company", "parties", "totals", "payments", "refunds", "schedule"] },
@@ -49,12 +52,12 @@ export const PRESETS: Record<string, { label: string; title: string; sections: S
 
 export interface PrintSettings {
     paper: Paper; scale: number; title: string; sections: Section[]; terms: string;
-    voucherPaper: VoucherPaper; autoPrint: boolean;
+    voucherPaper: VoucherPaper; autoPrint: boolean; ink: Ink;
 }
 
 const DEFAULTS: PrintSettings = {
     paper: "A4", scale: 100, title: PRESETS.full.title, sections: PRESETS.full.sections,
-    terms: "", voucherPaper: "A5", autoPrint: false,
+    terms: "", voucherPaper: "A5", autoPrint: false, ink: "color",
 };
 const KEY = "agri-print-v1";
 

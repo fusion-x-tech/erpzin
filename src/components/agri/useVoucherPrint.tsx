@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useReactToPrint } from "react-to-print";
 import { METHODS, num, type Method } from "@/services/agriPayments";
 import Receipt, { type ReceiptData } from "./Receipt";
+import { EXACT } from "./printKit";
 import { useCompany, usePrintSettings } from "./printSettings";
+import Voucher from "./Voucher";
 
 type Line = [string, React.ReactNode];
 
@@ -46,7 +48,7 @@ export function downPayments(c: any): { key: string; label: string; amount: numb
 }
 
 const PAGE = {
-    A5: "@page { size: A5; margin: 10mm; }",
+    A5: "@page { size: A5 landscape; margin: 10mm; }",
     A4: "@page { size: A4; margin: 10mm; }",
     roll: "@page { size: 80mm auto; margin: 3mm; }",
 };
@@ -60,7 +62,7 @@ export function useVoucherPrint() {
     const run = useReactToPrint({
         contentRef: ref,
         documentTitle: data ? `${data.title} ${data.number ?? data.contract ?? ""}`.trim() : undefined,
-        pageStyle: `${PAGE[settings.voucherPaper]} body { print-color-adjust: exact; -webkit-print-color-adjust: exact; }`,
+        pageStyle: `${PAGE[settings.voucherPaper]} ${EXACT}`,
         onAfterPrint: () => setData(null),
     });
     const runRef = useRef(run);
@@ -71,14 +73,14 @@ export function useVoucherPrint() {
 
     const node = (
         <div className="hidden">
-            <div ref={ref} className="space-y-6">
-                {data && <Receipt data={data} company={company} copy={settings.voucherPaper === "A4" ? "نسخة العميل" : undefined} />}
-                {data && settings.voucherPaper === "A4" && (
-                    <>
-                        <div className="border-t border-dashed border-black/40" />
-                        <Receipt data={data} company={company} copy="نسخة الشركة" />
-                    </>
-                )}
+            <div ref={ref}>
+                {data && (settings.voucherPaper === "roll" ? <Receipt data={data} company={company} />
+                    : settings.voucherPaper === "A5" ? <Voucher data={data} company={company} ink={settings.ink} />
+                        : <>
+                            <Voucher data={data} company={company} ink={settings.ink} copy="نسخة العميل" />
+                            <div className="my-[6mm] border-t border-dashed border-black/50" />
+                            <Voucher data={data} company={company} ink={settings.ink} copy="نسخة الشركة" />
+                        </>)}
             </div>
         </div>
     );

@@ -1,7 +1,6 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useAuth } from '@/contexts/AuthContext';
-import { useReactToPrint } from 'react-to-print';
 import MainLayout from '@/components/layout/MainLayout';
 import { ModuleHeader, ModuleTabs } from '@/components/layout/ModuleHeader';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -16,34 +15,17 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import AdvancedFilter, { FilterField, FilterValues } from '@/components/ui/advanced-filter';
 import {
-  Plus,
-  Users,
-  Star,
-  ShoppingBag,
-  Award,
-  TrendingUp,
-  Crown,
-  Gift,
-  Settings,
-  Percent,
-  Search,
-  RefreshCw,
-  Filter,
-  X,
-  CheckCircle,
-  XCircle,
-  Edit,
-  Trash2,
-  FileText,
-  Wallet,
-  Eye,
-  Printer
+  Plus, Users, Star, ShoppingBag, Award, TrendingUp, Crown, Gift, Settings, Percent, Search, RefreshCw, Filter, CheckCircle, XCircle, Edit, Trash2, FileText, Wallet, MoreVertical
 } from 'lucide-react';
 import api from '@/lib/api';
 import CrmPipeline from '@/components/CRM/CrmPipeline';
 import EmailComposer from '@/components/CRM/EmailComposer';
-import { Switch } from '@/components/ui/switch';
-import { agriService, FREQUENCY_LABELS, type AgriContract } from '@/services/AgriService';
+import AgriCustomers from '@/components/agri/AgriCustomers';
+import { normalize } from '@/components/agri/customerBoard';
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 
 
 interface LoyaltySettings {
@@ -66,6 +48,9 @@ interface Customer {
   last_paid_amount: number | null;
   total_purchases?: number;
   loyalty_points?: number;
+  outstanding_balance?: number;
+  credit_limit?: number;
+  customer_code?: string | null;
   created_at?: string;
   updated_at?: string;
     active?: boolean
@@ -85,10 +70,8 @@ interface CustomerStatementTransaction {
   payments?: Array<{ id?: number; method: string; amount: number; treasury_id?: number | null; bank_id?: number | null; date?: string | null; employee?: { id?: number; name?: string } | null }>;
 }
 
-const CRM = () => {
+const GeneralCustomers = () => {
   const { language, direction } = useLanguage();
-  const { user } = useAuth();
-  const isAgri = user?.business_type === 'agri_investment';
   const queryClient = useQueryClient();
 
   // ========== State ==========
@@ -99,13 +82,11 @@ const CRM = () => {
   const [redeemAmount, setRedeemAmount] = useState('');
   const [customerFilters, setCustomerFilters] = useState<FilterValues>({});
   const [searchQuery, setSearchQuery] = useState('');
+  const [quick, setQuick] = useState<'all' | 'owing' | 'credit' | 'buyers' | 'never' | 'inactive'>('all');
+  const [limit, setLimit] = useState(50);
 const [showEditCustomer, setShowEditCustomer] = useState<Customer | null>(null);
 const [showDeleteDialog, setShowDeleteDialog] = useState<Customer | null>(null);
-const [isDeleting, setIsDeleting] = useState(false);
 const [statementCustomerId, setStatementCustomerId] = useState<string | null>(null);
-const [selectedAgriContract, setSelectedAgriContract] = useState<AgriContract | null>(null);
-const agriContractPrintRef = useRef<HTMLDivElement>(null);
-const printAgriContract = useReactToPrint({ contentRef: agriContractPrintRef });
 const [collectionTransaction, setCollectionTransaction] = useState<CustomerStatementTransaction | null>(null);
 const [collectionAmount, setCollectionAmount] = useState('');
 const [collectionTreasuryId, setCollectionTreasuryId] = useState('');
@@ -115,7 +96,9 @@ const [editCustomer, setEditCustomer] = useState({
   name_ar: '',
   phone: '',
   email: '',
-  address: ''
+  address: '',
+  portal_email: '',
+  portal_password: ''
 });
   // New customer form state
   const [newCustomer, setNewCustomer] = useState({
@@ -196,7 +179,12 @@ const [editCustomer, setEditCustomer] = useState({
       availablePoints: 'Available Points',
       earnedPoints: 'Earned Points',
       redeemedPoints: 'Redeemed Points',
-      currentTier: 'Current Tier'
+      currentTier: 'Current Tier',
+      editSettings: 'Loyalty settings',
+      createSettings: 'Set up loyalty',
+      reset: 'Refresh',
+      redeemSuccess: 'Points redeemed',
+      redeemError: 'Could not redeem points'
     },
     ar: {
       title: 'العملاء والولاء',
@@ -248,7 +236,12 @@ const [editCustomer, setEditCustomer] = useState({
       availablePoints: 'النقاط المتاحة',
       earnedPoints: 'النقاط المكتسبة',
       redeemedPoints: 'النقاط المستبدلة',
-      currentTier: 'المستوى الحالي'
+      currentTier: 'المستوى الحالي',
+      editSettings: 'إعدادات الولاء',
+      createSettings: 'تجهيز برنامج الولاء',
+      reset: 'تحديث',
+      redeemSuccess: 'تم استبدال النقاط',
+      redeemError: 'تعذر استبدال النقاط'
     }
   };
 
@@ -256,7 +249,7 @@ const [editCustomer, setEditCustomer] = useState({
   // ========== Queries ==========
 
   // ✅ 1. جلب إعدادات الولاء - POST /loyalty-points/index
-  const { data: loyaltyData, isLoading: loyaltyLoading, refetch: refetchLoyalty } = useQuery({
+  const { data: loyaltyData } = useQuery({
     queryKey: ['loyalty-settings'],
     queryFn: async () => {
       try {
@@ -300,61 +293,13 @@ const [editCustomer, setEditCustomer] = useState({
   }, [loyaltyData]);
 
   // ✅ 3. جلب العملاء - POST /customer/index مع الفلاتر
-  const { data: customers = [], isLoading: customersLoading, refetch: refetchCustomers } = useQuery({
-    queryKey: ['customers', customerFilters, searchQuery],
+  // السيرفر بيرجع كل عملاء الشركة، والفلترة كلها هنا فوراً من غير طلب جديد مع كل حرف
+  const { data: customers = [], isLoading: customersLoading, isError, isFetching, refetch: refetchCustomers } = useQuery<Customer[]>({
+    queryKey: ['customers', 'crm'],
     queryFn: async () => {
-      try {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const payload: any = {
-          orderBy: 'id',
-          orderByDirection: 'desc',
-          perPage: 100,
-          paginate: false
-        };
-
-        // إضافة الفلاتر
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const filters: any = {};
-
-        if (searchQuery) {
-          filters.name = searchQuery;
-        }
-
-        if (customerFilters.address) {
-          filters.address = customerFilters.address;
-        }
-
-        if (customerFilters.points_min) {
-          filters.point = Number(customerFilters.points_min);
-        }
-        if (customerFilters.points_max) {
-          filters.point = Number(customerFilters.points_max);
-        }
-
-        if (customerFilters.purchases_min) {
-          filters.last_paid_amount = Number(customerFilters.purchases_min);
-        }
-        if (customerFilters.purchases_max) {
-          filters.last_paid_amount = Number(customerFilters.purchases_max);
-        }
-
-        if (Object.keys(filters).length > 0) {
-          payload.filters = filters;
-        }
-
-        console.log('📦 Fetching customers with payload:', payload);
-
-        const response = await api.post('/customer/index', payload);
-
-        if (response.data.result === 'Success') {
-          return response.data.data || [];
-        }
-        return [];
-      } catch (error) {
-        console.error('Error fetching customers:', error);
-        toast.error(language === 'ar' ? 'خطأ في جلب العملاء' : 'Error fetching customers');
-        return [];
-      }
+      const response = await api.post('/customer/index', { paginate: false });
+      if (response.data.result !== 'Success') throw new Error(response.data.message);
+      return response.data.data || [];
     }
   });
 
@@ -373,13 +318,6 @@ const [editCustomer, setEditCustomer] = useState({
       return response.data?.data || [];
     }
   });
-
-  const { data: agriContractsResult, isLoading: agriContractsLoading, refetch: refetchAgriContracts } = useQuery({
-    queryKey: ['agri-crm-contracts'],
-    queryFn: () => agriService.getContracts({ per_page: 500 }),
-    enabled: isAgri,
-  });
-  const agriContracts: AgriContract[] = agriContractsResult?.data ?? [];
 
   const submitCollection = async () => {
     if (!collectionTransaction || Number(collectionAmount) <= 0 || !collectionTreasuryId) return;
@@ -403,29 +341,6 @@ const [editCustomer, setEditCustomer] = useState({
     }
   };
 
-  const submitAgriCollection = async (contract: AgriContract, installmentId: number) => {
-    const installment = contract.installments.find((item) => item.id === installmentId);
-    if (!installment || Number(installment.remaining) <= 0) return;
-    const amountText = window.prompt(
-      language === 'ar' ? `مبلغ التحصيل المتبقي ${Number(installment.remaining).toLocaleString()} YER` : `Collection amount; remaining ${Number(installment.remaining).toLocaleString()} YER`,
-      String(installment.remaining)
-    );
-    if (amountText === null) return;
-    const amount = Number(amountText);
-    if (!Number.isFinite(amount) || amount <= 0 || amount > Number(installment.remaining)) {
-      toast.error(language === 'ar' ? 'مبلغ التحصيل غير صحيح' : 'Invalid collection amount');
-      return;
-    }
-    try {
-      await agriService.payInstallment(contract.id, installmentId, amount);
-      toast.success(language === 'ar' ? 'تم تسجيل التحصيل' : 'Collection recorded');
-      await refetchAgriContracts();
-      await queryClient.invalidateQueries({ queryKey: ['agri-crm-contracts'] });
-    } catch (error: any) {
-      toast.error(error?.response?.data?.message || (language === 'ar' ? 'تعذر تسجيل التحصيل' : 'Failed to record collection'));
-    }
-  };
-
   // ========== Mutations ==========
 
   // ✅ 4. إنشاء إعدادات ولاء جديدة - POST /loyalty-points
@@ -438,8 +353,6 @@ const [editCustomer, setEditCustomer] = useState({
         gold: settings.gold,
         platinum: settings.platinum
       };
-
-      console.log('📤 Creating loyalty settings:', payload);
 
       const response = await api.post('/loyalty-points', payload);
       return response.data;
@@ -474,8 +387,6 @@ const [editCustomer, setEditCustomer] = useState({
         platinum: settings.platinum
       };
 
-      console.log('📤 Updating loyalty settings:', id, payload);
-
       const response = await api.patch(`/loyalty-points/${id}`, payload);
       return response.data;
     },
@@ -509,8 +420,6 @@ const [editCustomer, setEditCustomer] = useState({
         address: newCustomer.address || null
       };
 
-      console.log('📤 Creating customer:', payload);
-
       const response = await api.post('/customer', payload);
       return response.data;
     },
@@ -543,11 +452,9 @@ const updateCustomerMutation = useMutation({
       email: data.email || null,
       address: data.address || null
     };
-    if (!isAgri && data.portal_email && data.portal_password) {
+    if (data.portal_email && data.portal_password) {
       await api.post('/automotive/customer-accounts', { customer_id: Number(id), email: data.portal_email, password: data.portal_password });
     }
-
-    console.log('📤 Updating customer:', id, payload);
 
     const response = await api.patch(`/customer/${id}`, payload);
     return response.data;
@@ -590,8 +497,6 @@ const handleEditCustomer = (customer: Customer) => {
         points: points
       };
 
-      console.log('📤 Redeeming points:', customerId, payload);
-
       const response = await api.patch(`/customer/${customerId}/redeem-points`, payload);
       return response.data;
     },
@@ -618,7 +523,6 @@ const toggleCustomerStatusMutation = useMutation({
     const payload = {
       active: isActive
     };
-    console.log('📤 Toggling customer status:', id, payload);
     const response = await api.put(`/customer/${id}/active`, payload);
     return response.data;
   },
@@ -672,16 +576,7 @@ const deleteCustomerMutation = useMutation({
 
 
 // بعد الـ helper functions الموجودة، أضف:
-const handleDeleteCustomer = (customer: Customer) => {
-  setShowDeleteDialog(customer);
-  handleConfirmDelete()
-};
-
-const handleConfirmDelete = () => {
-  if (showDeleteDialog) {
-    deleteCustomerMutation.mutate(showDeleteDialog.id);
-  }
-};
+const handleDeleteCustomer = (customer: Customer) => setShowDeleteDialog(customer);
 
 const handleToggleStatus = (customer: Customer) => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -768,62 +663,55 @@ const handleToggleStatus = (customer: Customer) => {
   ];
 
   // ========== Filtered Customers (مع فلتر Tier يدوي) ==========
-  const filteredCustomers = customers.filter((c: Customer) => {
-    if (customerFilters.tier && customerFilters.tier !== 'all') {
-      const tier = getLoyaltyTier(c.point || 0);
-      const tierMap: Record<string, string> = {
-        'Bronze': 'bronze',
-        'Silver': 'silver',
-        'Gold': 'gold',
-        'Platinum': 'platinum',
-        'برونزي': 'bronze',
-        'فضي': 'silver',
-        'ذهبي': 'gold',
-        'بلاتيني': 'platinum'
-      };
-      if (tierMap[tier.label] !== customerFilters.tier) return false;
-    }
-    return true;
+  const tierOf = (points: number) => points >= loyaltySettings.platinum ? 'platinum' : points >= loyaltySettings.gold ? 'gold' : points >= loyaltySettings.silver ? 'silver' : 'bronze';
+  const inRange = (value: number, key: string) => {
+    const [min, max] = [customerFilters[`${key}_min`], customerFilters[`${key}_max`]];
+    return (!min || value >= Number(min)) && (!max || value <= Number(max));
+  };
+  const QUICK = {
+    all: { ar: 'كل العملاء', en: 'All', test: () => true },
+    owing: { ar: 'عليهم فلوس', en: 'Owing', test: (c: Customer) => Number(c.outstanding_balance) > 0.005 },
+    credit: { ar: 'عدّوا حد الائتمان', en: 'Over credit limit', test: (c: Customer) => Number(c.credit_limit) > 0 && Number(c.outstanding_balance) > Number(c.credit_limit) },
+    buyers: { ar: 'اشتروا قبل كده', en: 'Buyers', test: (c: Customer) => Number(c.total_purchases) > 0 },
+    never: { ar: 'لسه مشتروش', en: 'Never bought', test: (c: Customer) => !(Number(c.total_purchases) > 0) },
+    inactive: { ar: 'غير نشط', en: 'Inactive', test: (c: Customer) => c.active === false },
+  };
+  const words = normalize(searchQuery.trim()).split(/\s+/);
+  const searched = customers.filter((c) => {
+    const text = normalize([c.name, c.name_ar, c.phone, c.email, c.address, c.customer_code].join(' '));
+    return words.every((w) => text.includes(w))
+      && (!customerFilters.address || normalize(c.address).includes(normalize(customerFilters.address)))
+      && (!customerFilters.tier || customerFilters.tier === 'all' || tierOf(c.point || 0) === customerFilters.tier)
+      && inRange(c.point || 0, 'points') && inRange(Number(c.total_purchases || 0), 'purchases');
   });
+  const filteredCustomers = searched.filter(QUICK[quick].test);
 
   // ========== Stats ==========
-  const totalPoints = customers.reduce((sum: number, c: Customer) => sum + (c.point || 0), 0);
   const totalPurchases = customers.reduce((sum: number, c: Customer) => sum + Number(c.total_purchases || 0), 0);
   const activeCustomers = customers.filter((c: Customer) => Number(c.total_purchases || 0) > 0).length;
 
-  const agriContractValue = agriContracts.reduce((sum, contract) => sum + Number(contract.grand_total || 0), 0);
-  const agriCollected = agriContracts.reduce((sum, contract) => sum + Number(contract.net_paid_amount ?? contract.paid_amount ?? 0), 0);
-  const agriRemaining = agriContracts.reduce((sum, contract) => sum + Number(contract.remaining_amount || 0), 0);
-  const agriActiveContracts = agriContracts.filter((contract) => contract.status === 'active').length;
-
-  const stats = isAgri
-    ? [
-        { label: language === 'ar' ? 'إجمالي المستثمرين' : 'Total investors', value: customers.length, icon: <Users className="text-primary" size={24} />, color: 'bg-primary/10' },
-        { label: language === 'ar' ? 'العقود النشطة' : 'Active contracts', value: agriActiveContracts, icon: <FileText className="text-accent" size={24} />, color: 'bg-accent/10' },
-        { label: language === 'ar' ? 'قيمة العقود' : 'Contract value', value: `${agriContractValue.toLocaleString()} YER`, icon: <TrendingUp className="text-info" size={24} />, color: 'bg-info/10' },
-        { label: language === 'ar' ? 'المتحصل والمتبقي' : 'Collected / Remaining', value: `${agriCollected.toLocaleString()} / ${agriRemaining.toLocaleString()} YER`, icon: <Wallet className="text-warning" size={24} />, color: 'bg-warning/10' },
-      ]
-    : [
+  const stats = [
         { label: t.totalCustomers, value: customers.length, icon: <Users className="text-primary" size={24} />, color: 'bg-primary/10' },
         { label: t.activeCustomers, value: activeCustomers, icon: <TrendingUp className="text-accent" size={24} />, color: 'bg-accent/10' },
-        { label: t.totalPoints, value: totalPoints.toLocaleString(), icon: <Crown className="text-warning" size={24} />, color: 'bg-warning/10' },
+        { label: language === 'ar' ? 'إجمالي اللي على العملاء' : 'Outstanding balance', value: `${customers.reduce((sum, c) => sum + Math.max(0, Number(c.outstanding_balance || 0)), 0).toLocaleString()} YER`, icon: <Wallet className="text-warning" size={24} />, color: 'bg-warning/10' },
         { label: t.totalPurchases, value: `${totalPurchases.toLocaleString()} YER`, icon: <ShoppingBag className="text-info" size={24} />, color: 'bg-info/10' },
       ];
 
-  const isLoading = customersLoading || loyaltyLoading;
+  const ar = language === 'ar';
+  const isLoading = customersLoading;
 
   // ========== Render ==========
   return (
     <MainLayout activeItem="crm">
       <div className="space-y-6" dir={direction}>
         <ModuleHeader
-          eyebrow={isAgri ? language === 'ar' ? 'عملاء الاستثمار الزراعي' : 'Agricultural investors' : language === 'ar' ? 'دورة العملاء' : 'Customer cycle'}
-          title={isAgri ? language === 'ar' ? 'المستثمرون والعقود' : 'Investors & Contracts' : t.title}
-          description={isAgri ? language === 'ar' ? 'بيانات المستثمرين وكشوف العقود والتحصيلات وطريقة السداد.' : 'Investor data, contract statements, collections and payment frequency.' : language === 'ar' ? 'العملاء والصفقات والولاء والبريد في مركز واحد.' : 'Customers, deals, loyalty and email in one focused center.'}
+          eyebrow={language === 'ar' ? 'دورة العملاء' : 'Customer cycle'}
+          title={t.title}
+          description={language === 'ar' ? 'العملاء والصفقات والولاء والبريد في مركز واحد.' : 'Customers, deals, loyalty and email in one focused center.'}
           icon={<Crown className="h-5 w-5" />}
           actions={<>
-            {!isAgri && <Button variant="outline" onClick={() => setShowLoyaltySettings(true)} className="gap-2 rounded-lg"><Settings size={18} />{loyaltySettings.id ? t.editSettings : t.createSettings}</Button>}
-            <Button onClick={() => setShowAddCustomer(true)} className="gap-2 rounded-lg"><Plus size={18} />{isAgri ? language === 'ar' ? 'مستثمر جديد' : 'New investor' : t.newCustomer}</Button>
+            <Button variant="outline" onClick={() => setShowLoyaltySettings(true)} className="gap-2 rounded-lg"><Settings size={18} />{loyaltySettings.id ? t.editSettings : t.createSettings}</Button>
+            <Button onClick={() => setShowAddCustomer(true)} className="gap-2 rounded-lg"><Plus size={18} />{t.newCustomer}</Button>
           </>}
         />
 
@@ -846,206 +734,89 @@ const handleToggleStatus = (customer: Customer) => {
           ))}
         </div>
 
-        <Tabs value={activeTab} onValueChange={setActiveTab}>
+        <Tabs value={activeTab} onValueChange={setActiveTab} dir={direction}>
           <ModuleTabs value={activeTab} onChange={setActiveTab} tabs={[
-            { value: 'customers', label: isAgri ? language === 'ar' ? 'المستثمرون والعقود' : 'Investors & Contracts' : t.customers, icon: <Users size={16} /> },
-            ...(!isAgri ? [
+            { value: 'customers', label: t.customers, icon: <Users size={16} /> },
               { value: 'email', label: language === 'ar' ? 'إرسال بريد' : 'Send email', icon: <FileText size={16} /> },
               { value: 'pipeline', label: language === 'ar' ? 'الصفقات والمراحل' : 'Pipeline & deals', icon: <TrendingUp size={16} /> },
               { value: 'loyalty', label: t.loyaltyProgram, icon: <Crown size={16} /> },
-            ] : []),
           ]} />
-          <TabsContent value="pipeline" className="mt-4">
-            <CrmPipeline />
-          </TabsContent>
-
           {/* ========== Customers Tab ========== */}
           <TabsContent value="customers" className="mt-4">
-            <Card className="card-elevated">
-              <CardHeader className="pb-3">
-                <div className="flex flex-col md:flex-row gap-4">
-                  <div className="flex-1">
-                    {!isAgri && <AdvancedFilter
-                      fields={customerFilterFields}
-                      values={customerFilters}
-                      onChange={setCustomerFilters}
-                      onReset={handleResetFilters}
-                      language={language}
-                    />}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <div className="relative w-64">
-                      <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={16} />
-                      <Input
-                        placeholder={t.search}
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        className="ps-9"
-                      />
-                    </div>
-                    <Button
-                      variant="outline"
-                      size="icon"
-                      onClick={() => refetchCustomers()}
-                      title={t.reset}
-                    >
-                      <RefreshCw size={16} />
-                    </Button>
-                  </div>
-                </div>
-              </CardHeader>
-              <CardContent>
-                <div className="rounded-md border">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>{t.name}</TableHead>
-                        <TableHead>{t.phone}</TableHead>
-                        <TableHead>{t.address}</TableHead>
-                        <TableHead>{t.email}</TableHead>
-                        {!isAgri && <TableHead>{t.loyaltyPoints}</TableHead>}
-                        {!isAgri && <TableHead>{t.totalPurchases}</TableHead>}
-                        {isAgri && <TableHead>{language === 'ar' ? 'العقود' : 'Contracts'}</TableHead>}
-                        {isAgri && <TableHead>{language === 'ar' ? 'قيمة العقود' : 'Contract value'}</TableHead>}
-                        {isAgri && <TableHead>{language === 'ar' ? 'المتحصل / المتبقي' : 'Collected / Remaining'}</TableHead>}
-                        <TableHead className="text-end">{t.actions}</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                  <TableBody>
-  {isLoading ? (
-    <TableRow>
-      <TableCell colSpan={7} className="text-center py-8">
-        <div className="flex flex-col items-center gap-2">
-          <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin" />
-          <p className="text-muted-foreground">Loading...</p>
-        </div>
-      </TableCell>
-    </TableRow>
-  ) : filteredCustomers.length === 0 ? (
-    <TableRow>
-      <TableCell colSpan={7} className="text-center py-8 text-muted-foreground">
-        <Users className="mx-auto h-12 w-12 mb-4 opacity-20" />
-        <p>No customers found</p>
-      </TableCell>
-    </TableRow>
-  ) : (
-    filteredCustomers.map((customer: Customer) => {
-      const tier = getLoyaltyTier(customer.point || 0);
-      const customerContracts = isAgri
-        ? agriContracts.filter((contract) => String(contract.customer_id) === String(customer.id))
-        : [];
-      const customerContractValue = customerContracts.reduce((sum, contract) => sum + Number(contract.grand_total || 0), 0);
-      const customerCollected = customerContracts.reduce((sum, contract) => sum + Number(contract.net_paid_amount ?? contract.paid_amount ?? 0), 0);
-      const customerRemaining = customerContracts.reduce((sum, contract) => sum + Number(contract.remaining_amount || 0), 0);
-      return (
-        <TableRow key={customer.id}>
-          <TableCell>
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center">
-                <span className="text-primary font-semibold">
-                  {(language === 'ar' ? customer.name_ar || customer.name : customer.name).charAt(0)}
-                </span>
+            <div className="space-y-4">
+              <div role="radiogroup" aria-label={ar ? 'فلتر العملاء' : 'Customer filter'} className="flex gap-2 overflow-x-auto pb-1">
+                {(Object.keys(QUICK) as (keyof typeof QUICK)[]).map((key) => (
+                  <button key={key} type="button" role="radio" aria-checked={quick === key} onClick={() => { setQuick(key); setLimit(50); }}
+                    className={`flex h-10 shrink-0 items-center gap-2 rounded-xl border px-3.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${quick === key ? 'border-primary bg-primary text-primary-foreground' : 'bg-card hover:border-primary/50'}`}>
+                    {QUICK[key][language]}
+                    <span className={`rounded-full px-1.5 text-xs tabular-nums ${quick === key ? 'bg-white/20' : 'bg-muted'}`}>{searched.filter(QUICK[key].test).length}</span>
+                  </button>
+                ))}
               </div>
-              <div>
-                <p className="font-medium">
-                  {language === 'ar' ? customer.name_ar || customer.name : customer.name}
-                </p>
-              </div>
-            </div>
-          </TableCell>
-          <TableCell dir="ltr">{customer.phone || '-'}</TableCell>
-          <TableCell dir="ltr">{customer.address || '-'}</TableCell>
-          <TableCell>{customer.email || '-'}</TableCell>
-          {!isAgri && <TableCell>
-            <div className="flex items-center gap-2">
-              <Star size={16} className="text-warning fill-warning" />
-              <span className="font-semibold">{customer.point || 0}</span>
-              <Badge className={`${tier.color} text-white text-xs flex items-center gap-1`}>
-                {tier.icon}
-                {tier.label}
-              </Badge>
-            </div>
-          </TableCell>}
-          {!isAgri && <TableCell>
-            {Number(customer.total_purchases || 0).toLocaleString()} YER
-          </TableCell>}
-          {isAgri && <TableCell><Badge variant="outline">{customerContracts.length}</Badge></TableCell>}
-          {isAgri && <TableCell className="font-semibold">{customerContractValue.toLocaleString()} YER</TableCell>}
-          {isAgri && <TableCell><span className="text-green-600">{customerCollected.toLocaleString()}</span><span className="text-muted-foreground"> / </span><span className="text-amber-600">{customerRemaining.toLocaleString()}</span></TableCell>}
-          <TableCell className="text-end">
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              {/* Switch Active/Inactive */}
-              {!isAgri && <div className="flex items-center gap-2">
-                <Switch
-                  checked={customer.active === true}
-                  onCheckedChange={() => handleToggleStatus(customer)}
-                  disabled={toggleCustomerStatusMutation.isPending}
-                  className="data-[state=checked]:bg-green-500 data-[state=unchecked]:bg-red-500"
-                />
-                <span className={`text-xs font-medium ${customer.active === true ? 'text-green-600' : 'text-red-600'}`}>
-                  {customer.active === true ? 'active' : ' inactive'}
-                </span>
-              </div>}
-
-              {/* Edit Button */}
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => handleEditCustomer(customer)}
-                className="gap-1"
-              >
-                <Edit size={14} />
-                {language === 'ar' ? 'تعديل' : 'Edit'}
-              </Button>
-
-              {isAgri && customerContracts.length > 0 && <Button
-                variant="outline"
-                size="sm"
-                onClick={() => customerContracts.length === 1 ? setSelectedAgriContract(customerContracts[0]) : setStatementCustomerId(customer.id)}
-                className="gap-1"
-              >
-                <Eye size={14} />
-                {language === 'ar' ? customerContracts.length === 1 ? 'عرض العقد' : 'عرض العقود' : customerContracts.length === 1 ? 'View contract' : 'View contracts'}
-              </Button>}
-
-              <Button variant="outline" size="sm" onClick={() => setStatementCustomerId(customer.id)} className="gap-1">
-                <FileText size={14} />
-                {language === 'ar' ? 'الكشف والتحصيل' : 'Statement & Collect'}
-              </Button>
-
-              {/* Redeem Points Button */}
-              {!isAgri && <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setShowRedeemPoints(customer.id)}
-                disabled={!customer.point || customer.point < 1}
-                className="gap-1"
-              >
-                <Gift size={14} />
-                {t.redeemPoints}
-              </Button>}
-
-              {/* Delete Button */}
-              <Button
-                variant="destructive"
-                size="sm"
-                onClick={() => handleDeleteCustomer(customer)}
-                className="gap-1"
-              >
-                <Trash2 size={14} />
-                {language === 'ar' ? 'حذف' : 'Delete'}
-              </Button>
-            </div>
-          </TableCell>
-        </TableRow>
-      );
-    })
-  )}
-</TableBody>
-                  </Table>
+              <div className="flex flex-col gap-3 md:flex-row md:items-start">
+                <div className="relative md:w-80">
+                  <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={16} />
+                  <Input aria-label={t.search} placeholder={ar ? 'الاسم، الهاتف، البريد، أو العنوان' : 'Name, phone, email or address'} value={searchQuery} onChange={(e) => { setSearchQuery(e.target.value); setLimit(50); }} className="h-10 ps-9" />
                 </div>
-              </CardContent>
-            </Card>
+                <div className="flex-1"><AdvancedFilter fields={customerFilterFields} values={customerFilters} onChange={setCustomerFilters} onReset={handleResetFilters} language={language} /></div>
+                <Button variant="outline" size="icon" onClick={() => refetchCustomers()} aria-label={t.reset} title={t.reset}><RefreshCw size={16} className={isFetching ? 'animate-spin' : ''} /></Button>
+              </div>
+
+              {isError ? (
+                <div role="alert" className="flex items-center justify-between gap-3 rounded-2xl bg-destructive/10 p-4 text-sm font-semibold text-destructive">
+                  {ar ? 'تعذر تحميل العملاء.' : 'Could not load customers.'}<Button variant="outline" onClick={() => refetchCustomers()}>{ar ? 'إعادة المحاولة' : 'Retry'}</Button>
+                </div>
+              ) : isLoading ? (
+                <div className="space-y-2">{Array.from({ length: 6 }, (_, i) => <div key={i} className="h-16 animate-pulse rounded-2xl bg-muted motion-reduce:animate-none" />)}</div>
+              ) : filteredCustomers.length === 0 ? (
+                <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed px-4 py-12 text-center">
+                  <Users className="h-10 w-10 text-muted-foreground/50" />
+                  <p className="font-bold">{customers.length ? (ar ? 'مفيش عملاء بالفلتر ده' : 'No customers match') : (ar ? 'لسه مفيش عملاء' : 'No customers yet')}</p>
+                  {customers.length
+                    ? <Button variant="outline" onClick={() => { handleResetFilters(); setQuick('all'); }}>{ar ? 'شيل الفلاتر' : 'Clear filters'}</Button>
+                    : <Button onClick={() => setShowAddCustomer(true)}><Plus size={16} className="me-2" />{t.newCustomer}</Button>}
+                </div>
+              ) : (
+                <div className="overflow-hidden rounded-2xl border bg-card">
+                  <ul className="divide-y">
+                    {filteredCustomers.slice(0, limit).map((customer) => {
+                      const tier = getLoyaltyTier(customer.point || 0);
+                      const name = (ar && customer.name_ar) || customer.name;
+                      const owed = Number(customer.outstanding_balance || 0);
+                      const over = Number(customer.credit_limit) > 0 && owed > Number(customer.credit_limit);
+                      return (
+                        <li key={customer.id} className="grid items-center gap-x-4 gap-y-3 px-4 py-3 hover:bg-muted/40 md:grid-cols-[minmax(12rem,1.6fr)_1fr_1fr_1fr_auto]">
+                          <button type="button" onClick={() => setStatementCustomerId(customer.id)} className="flex min-w-0 items-center gap-3 rounded-lg text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                            <span aria-hidden className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-primary/10 text-lg font-bold text-primary">{name.trim().charAt(0)}</span>
+                            <span className="min-w-0">
+                              <span className="flex items-center gap-2 truncate font-bold">{name}{customer.active === false && <Badge variant="secondary">{t.inactive}</Badge>}</span>
+                              <span className="block truncate text-xs text-muted-foreground"><bdi dir="ltr">{customer.phone || customer.email || '-'}</bdi>{customer.address ? `، ${customer.address}` : ''}</span>
+                            </span>
+                          </button>
+                          <div className="text-sm"><p className="text-xs text-muted-foreground">{t.totalPurchases}</p><p className="font-bold tabular-nums">{Number(customer.total_purchases || 0).toLocaleString()}</p></div>
+                          <div className="text-sm"><p className="text-xs text-muted-foreground">{ar ? 'عليه' : 'Balance due'}</p><p className={`font-bold tabular-nums ${owed > 0.005 ? 'text-destructive' : ''}`}>{owed > 0.005 ? owed.toLocaleString() : '-'}</p>{over && <p className="text-xs font-semibold text-destructive">{ar ? 'عدّى حد الائتمان' : 'Over limit'}</p>}</div>
+                          <div className="text-sm"><p className="text-xs text-muted-foreground">{t.loyaltyPoints}</p><p className="flex items-center gap-2 font-bold tabular-nums">{customer.point || 0}<Badge className={`${tier.color} gap-1 text-white`}>{tier.icon}{tier.label}</Badge></p></div>
+                          <div className="flex items-center justify-end gap-1">
+                            <Button variant="outline" className="h-10 gap-2" onClick={() => setStatementCustomerId(customer.id)}><FileText size={15} />{ar ? 'الكشف والتحصيل' : 'Statement'}</Button>
+                            <DropdownMenu dir={direction}>
+                              <DropdownMenuTrigger asChild><Button size="icon" variant="ghost" className="h-10 w-10" aria-label={`${t.actions} ${name}`}><MoreVertical size={16} /></Button></DropdownMenuTrigger>
+                              <DropdownMenuContent align="end" className="w-48">
+                                <DropdownMenuItem className="min-h-10 gap-2" onSelect={() => handleEditCustomer(customer)}><Edit size={15} />{ar ? 'تعديل البيانات' : 'Edit'}</DropdownMenuItem>
+                                <DropdownMenuItem className="min-h-10 gap-2" disabled={!customer.point || customer.point < 1} onSelect={() => setShowRedeemPoints(customer.id)}><Gift size={15} />{t.redeemPoints}</DropdownMenuItem>
+                                <DropdownMenuItem className="min-h-10 gap-2" onSelect={() => handleToggleStatus(customer)}>{customer.active === false ? <CheckCircle size={15} /> : <XCircle size={15} />}{customer.active === false ? t.activate : t.deactivate}</DropdownMenuItem>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem className="min-h-10 gap-2 text-destructive focus:text-destructive" onSelect={() => handleDeleteCustomer(customer)}><Trash2 size={15} />{t.deleteCustomer}</DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  {limit < filteredCustomers.length && <button type="button" onClick={() => setLimit(limit + 50)} className="h-12 w-full border-t text-sm font-semibold hover:bg-muted">{ar ? 'عرض المزيد' : 'Show more'} ({filteredCustomers.length - limit})</button>}
+                </div>
+              )}
+            </div>
           </TabsContent>
 
           {/* ========== Loyalty Program Tab ========== */}
@@ -1156,6 +927,20 @@ const handleToggleStatus = (customer: Customer) => {
             </div>
           </TabsContent>
         </Tabs>
+
+        <AlertDialog open={!!showDeleteDialog} onOpenChange={(open) => !open && setShowDeleteDialog(null)}>
+          <AlertDialogContent dir={direction}>
+            <AlertDialogHeader className="text-start sm:text-start">
+              <AlertDialogTitle>{t.deleteCustomer}: {showDeleteDialog?.name}</AlertDialogTitle>
+              <AlertDialogDescription>{t.deleteConfirmation} {t.deleteWarning}</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter className="gap-2">
+              <AlertDialogCancel>{t.cancel}</AlertDialogCancel>
+              <AlertDialogAction className="bg-destructive text-destructive-foreground hover:bg-destructive/90" disabled={deleteCustomerMutation.isPending}
+                onClick={(e) => { e.preventDefault(); if (showDeleteDialog) deleteCustomerMutation.mutate(showDeleteDialog.id); }}>{t.confirmDelete}</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
 
         {/* ========== Add Customer Dialog ========== */}
         <Dialog open={showAddCustomer} onOpenChange={setShowAddCustomer}>
@@ -1392,207 +1177,11 @@ const handleToggleStatus = (customer: Customer) => {
           </DialogContent>
         </Dialog>
 
-{/* ========== Agricultural contract details ========== */}
-<Dialog open={!!selectedAgriContract} onOpenChange={(open) => !open && setSelectedAgriContract(null)}>
-  <DialogContent className="w-[calc(100vw-2rem)] max-w-5xl max-h-[90vh] overflow-y-auto" dir={direction}>
-    <DialogHeader>
-      <DialogTitle className="flex flex-wrap items-center gap-2">
-        {language === 'ar' ? 'تفاصيل العقد' : 'Contract details'}
-        <span dir="ltr" className="text-muted-foreground">{selectedAgriContract?.contract_number}</span>
-      </DialogTitle>
-      <DialogDescription>{selectedAgriContract?.customer?.name || '—'}</DialogDescription>
-    </DialogHeader>
-    {selectedAgriContract && (() => {
-      const contract = selectedAgriContract;
-      const amount = (value: number) => Number(value || 0).toLocaleString();
-      const frequency = FREQUENCY_LABELS[contract.payment_frequency];
-      return <div className="space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <Badge variant={contract.status === 'active' ? 'default' : 'secondary'}>{contract.status === 'active' ? language === 'ar' ? 'نشط' : 'Active' : language === 'ar' ? 'ملغي' : 'Cancelled'}</Badge>
-          <Button variant="outline" className="gap-2" onClick={() => printAgriContract()}>
-            <Printer size={16} />{language === 'ar' ? 'طباعة العقد' : 'Print contract'}
-          </Button>
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {[
-            [language === 'ar' ? 'المستثمر' : 'Investor', contract.customer?.name || '—'],
-            [language === 'ar' ? 'المندوب' : 'Representative', contract.sales_representative?.name || '—'],
-            [language === 'ar' ? 'الميزانية' : 'Budget', `${amount(contract.budget)} YER`],
-            [language === 'ar' ? 'طريقة السداد' : 'Payment frequency', frequency ? language === 'ar' ? frequency.ar : frequency.en : contract.payment_frequency],
-            [language === 'ar' ? 'قيمة المحاصيل' : 'Crop value', `${amount(contract.crops_total)} YER`],
-            [language === 'ar' ? 'الخدمات الثانوية' : 'Additional services', `${amount(contract.services_total)} YER`],
-            [language === 'ar' ? 'إجمالي العقد' : 'Contract total', `${amount(contract.grand_total)} YER`],
-            [language === 'ar' ? 'الدفعة الأولى' : 'Initial payment', `${amount(contract.initial_payment_amount)} YER`],
-            [language === 'ar' ? 'المبالغ المستردة' : 'Refunded', `${amount(contract.refunded_amount)} YER`],
-            [language === 'ar' ? 'الخزنة' : 'Treasury', contract.treasury_name || '—'],
-            [language === 'ar' ? 'المدفوع / المتبقي' : 'Collected / Remaining', `${amount(contract.net_paid_amount ?? contract.paid_amount)} / ${amount(contract.remaining_amount)} YER`],
-          ].map(([label, value]) => <div key={label} className="rounded-xl border bg-muted/20 p-3">
-            <p className="text-xs text-muted-foreground">{label}</p>
-            <p className="mt-1 font-semibold">{value}</p>
-          </div>)}
-        </div>
-
-        <section className="space-y-3">
-          <h3 className="font-semibold">{language === 'ar' ? 'الأرض والمحاصيل' : 'Land & crops'}</h3>
-          {contract.plots.map((plot) => <div key={plot.id} className="overflow-hidden rounded-xl border">
-            <div className="bg-muted/50 p-3 text-sm font-medium">
-              {plot.location_name || '—'} · {language === 'ar' ? 'قطعة' : 'Plot'} {plot.plot_number} · {amount(plot.feddan)} {language === 'ar' ? 'فدان' : 'feddans'}
-            </div>
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader><TableRow>
-                  <TableHead>{language === 'ar' ? 'المحصول' : 'Crop'}</TableHead>
-                  <TableHead>{language === 'ar' ? 'المساحة' : 'Area'}</TableHead>
-                  <TableHead>{language === 'ar' ? 'القيمة' : 'Value'}</TableHead>
-                </TableRow></TableHeader>
-                <TableBody>{plot.crops.map((crop) => <TableRow key={crop.id}>
-                  <TableCell>{crop.product_name || '—'}</TableCell>
-                  <TableCell>{amount(crop.feddan)} {language === 'ar' ? 'فدان' : 'feddans'}</TableCell>
-                  <TableCell>{amount(crop.total_price)} YER</TableCell>
-                </TableRow>)}</TableBody>
-              </Table>
-            </div>
-          </div>)}
-          {!contract.plots.length && <p className="text-sm text-muted-foreground">{language === 'ar' ? 'لا توجد قطع أرض مرتبطة بهذا العقد.' : 'No land plots are linked to this contract.'}</p>}
-        </section>
-
-        {contract.services.length > 0 && <section className="space-y-3">
-          <h3 className="font-semibold">{language === 'ar' ? 'الخدمات الثانوية' : 'Additional services'}</h3>
-          <div className="overflow-x-auto rounded-xl border">
-            <Table><TableHeader><TableRow>
-              <TableHead>{language === 'ar' ? 'الخدمة' : 'Service'}</TableHead>
-              <TableHead>{language === 'ar' ? 'السعر' : 'Price'}</TableHead>
-            </TableRow></TableHeader><TableBody>{contract.services.map((service) => <TableRow key={service.id}>
-              <TableCell>{service.service_name || '—'}</TableCell><TableCell>{amount(service.price)} YER</TableCell>
-            </TableRow>)}</TableBody></Table>
-          </div>
-        </section>}
-
-        <section className="space-y-3">
-          <h3 className="font-semibold">{language === 'ar' ? 'جدول الأقساط' : 'Installment schedule'}</h3>
-          <div className="overflow-x-auto rounded-xl border">
-            <Table><TableHeader><TableRow>
-              <TableHead>#</TableHead>
-              <TableHead>{language === 'ar' ? 'تاريخ الاستحقاق' : 'Due date'}</TableHead>
-              <TableHead>{language === 'ar' ? 'القيمة' : 'Amount'}</TableHead>
-              <TableHead>{language === 'ar' ? 'المدفوع' : 'Paid'}</TableHead>
-              <TableHead>{language === 'ar' ? 'المتبقي' : 'Remaining'}</TableHead>
-            </TableRow></TableHeader><TableBody>{contract.installments.map((installment) => <TableRow key={installment.id}>
-              <TableCell>{installment.sequence}</TableCell>
-              <TableCell>{installment.due_date || '—'}</TableCell>
-              <TableCell>{amount(installment.amount)} YER</TableCell>
-              <TableCell className="text-emerald-700">{amount(installment.paid_amount)} YER</TableCell>
-              <TableCell className="text-amber-700">{amount(installment.remaining)} YER</TableCell>
-            </TableRow>)}</TableBody></Table>
-          </div>
-          {!contract.installments.length && <p className="text-sm text-muted-foreground">{language === 'ar' ? 'لا يوجد جدول أقساط لهذا العقد.' : 'No installments are scheduled for this contract.'}</p>}
-        </section>
-
-        <div className="hidden">
-          <div ref={agriContractPrintRef} className="bg-white p-8 text-black" style={{ direction: language === 'ar' ? 'rtl' : 'ltr', fontFamily: 'Arial, sans-serif' }}>
-            <header className="mb-6 border-b-4 border-emerald-700 pb-4 text-center">
-              <h1 className="text-3xl font-bold text-emerald-800">{language === 'ar' ? 'عقد استثمار زراعي' : 'AGRICULTURAL INVESTMENT CONTRACT'}</h1>
-              <p className="mt-2 font-mono" dir="ltr">{contract.contract_number}</p>
-              <p className="mt-1 text-sm">{language === 'ar' ? 'تاريخ بداية العقد' : 'Contract start date'}: {contract.start_date || '—'}</p>
-            </header>
-            <div className="mb-6 grid grid-cols-2 gap-3 text-sm">
-              <p>{language === 'ar' ? 'المستثمر' : 'Investor'}: <b>{contract.customer?.name || '—'}</b></p>
-              <p>{language === 'ar' ? 'المندوب' : 'Representative'}: <b>{contract.sales_representative?.name || '—'}</b></p>
-              <p>{language === 'ar' ? 'الفرع' : 'Branch'}: <b>{contract.branch || '—'}</b></p>
-              <p>{language === 'ar' ? 'دورية السداد' : 'Payment frequency'}: <b>{frequency ? language === 'ar' ? frequency.ar : frequency.en : contract.payment_frequency}</b></p>
-            </div>
-            {contract.plots.map((plot) => <section key={plot.id} className="mb-5">
-              <h2 className="rounded bg-gray-100 p-2 font-bold">{plot.location_name || '—'} · {language === 'ar' ? 'قطعة' : 'Plot'} {plot.plot_number} · {amount(plot.feddan)} {language === 'ar' ? 'فدان' : 'feddans'}</h2>
-              <table className="mt-2 w-full border text-sm"><thead><tr className="bg-gray-50">
-                <th className="border p-2 text-start">{language === 'ar' ? 'المحصول' : 'Crop'}</th><th className="border p-2 text-start">{language === 'ar' ? 'المساحة' : 'Area'}</th><th className="border p-2 text-start">{language === 'ar' ? 'القيمة' : 'Value'}</th>
-              </tr></thead><tbody>{plot.crops.map((crop) => <tr key={crop.id}><td className="border p-2">{crop.product_name || '—'}</td><td className="border p-2">{amount(crop.feddan)}</td><td className="border p-2">{amount(crop.total_price)} YER</td></tr>)}</tbody></table>
-            </section>)}
-            {contract.services.length > 0 && <section className="mb-5">
-              <h2 className="rounded bg-gray-100 p-2 font-bold">{language === 'ar' ? 'الخدمات الثانوية' : 'Additional services'}</h2>
-              <table className="mt-2 w-full border text-sm"><thead><tr className="bg-gray-50"><th className="border p-2 text-start">{language === 'ar' ? 'الخدمة' : 'Service'}</th><th className="border p-2 text-start">{language === 'ar' ? 'السعر' : 'Price'}</th></tr></thead>
-                <tbody>{contract.services.map((service) => <tr key={service.id}><td className="border p-2">{service.service_name || '—'}</td><td className="border p-2">{amount(service.price)} YER</td></tr>)}</tbody>
-              </table>
-            </section>}
-            <section className="mb-5">
-              <h2 className="rounded bg-gray-100 p-2 font-bold">{language === 'ar' ? 'ملخص المبالغ' : 'Financial summary'}</h2>
-              <div className="mt-2 grid grid-cols-2 gap-2 text-sm">
-                <p>{language === 'ar' ? 'الميزانية' : 'Budget'}: <b>{amount(contract.budget)} YER</b></p>
-                <p>{language === 'ar' ? 'قيمة المحاصيل' : 'Crop value'}: <b>{amount(contract.crops_total)} YER</b></p>
-                <p>{language === 'ar' ? 'الخدمات الثانوية' : 'Additional services'}: <b>{amount(contract.services_total)} YER</b></p>
-                <p>{language === 'ar' ? 'إجمالي العقد' : 'Contract total'}: <b>{amount(contract.grand_total)} YER</b></p>
-                <p>{language === 'ar' ? 'الدفعة الأولى' : 'Initial payment'}: <b>{amount(contract.initial_payment_amount)} YER</b></p>
-                <p>{language === 'ar' ? 'المبالغ المستردة' : 'Refunded'}: <b>{amount(contract.refunded_amount)} YER</b></p>
-                <p>{language === 'ar' ? 'المدفوع' : 'Collected'}: <b>{amount(contract.net_paid_amount ?? contract.paid_amount)} YER</b></p>
-                <p>{language === 'ar' ? 'المتبقي' : 'Remaining'}: <b>{amount(contract.remaining_amount)} YER</b></p>
-              </div>
-            </section>
-            {contract.installments.length > 0 && <section>
-              <h2 className="rounded bg-gray-100 p-2 font-bold">{language === 'ar' ? 'جدول الأقساط' : 'Installment schedule'}</h2>
-              <table className="mt-2 w-full border text-sm"><thead><tr className="bg-gray-50">
-                <th className="border p-2 text-start">#</th><th className="border p-2 text-start">{language === 'ar' ? 'الاستحقاق' : 'Due date'}</th><th className="border p-2 text-start">{language === 'ar' ? 'القيمة' : 'Amount'}</th><th className="border p-2 text-start">{language === 'ar' ? 'المدفوع' : 'Paid'}</th><th className="border p-2 text-start">{language === 'ar' ? 'المتبقي' : 'Remaining'}</th>
-              </tr></thead><tbody>{contract.installments.map((installment) => <tr key={installment.id}><td className="border p-2">{installment.sequence}</td><td className="border p-2">{installment.due_date || '—'}</td><td className="border p-2">{amount(installment.amount)} YER</td><td className="border p-2">{amount(installment.paid_amount)} YER</td><td className="border p-2">{amount(installment.remaining)} YER</td></tr>)}</tbody></table>
-            </section>}
-          </div>
-        </div>
-      </div>;
-    })()}
-  </DialogContent>
-</Dialog>
-
 {/* ========== Customer 360 Dialog ========== */}
 <Dialog open={!!statementCustomerId} onOpenChange={() => setStatementCustomerId(null)}>
   <DialogContent className="w-[calc(100vw-2rem)] max-w-5xl max-h-[90vh] overflow-y-auto" dir={direction}>
     <DialogHeader><DialogTitle>{language === 'ar' ? 'كشف حساب العميل 360°' : 'Customer 360 Statement'}</DialogTitle></DialogHeader>
-    {isAgri ? (() => {
-      const investorContracts = agriContracts.filter((contract) => String(contract.customer_id) === String(statementCustomerId));
-      const investor = customers.find((customer: Customer) => String(customer.id) === String(statementCustomerId));
-      return <div className="space-y-5">
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          <div className="rounded-lg border bg-muted/30 p-3"><p className="text-xs text-muted-foreground">{language === 'ar' ? 'المستثمر' : 'Investor'}</p><p className="mt-1 font-bold">{investor?.name || '—'}</p></div>
-          <div className="rounded-lg border bg-muted/30 p-3"><p className="text-xs text-muted-foreground">{language === 'ar' ? 'العقود' : 'Contracts'}</p><p className="mt-1 font-bold">{investorContracts.length}</p></div>
-          <div className="rounded-lg border bg-muted/30 p-3"><p className="text-xs text-muted-foreground">{language === 'ar' ? 'قيمة العقود' : 'Contract value'}</p><p className="mt-1 font-bold">{investorContracts.reduce((sum, contract) => sum + Number(contract.grand_total || 0), 0).toLocaleString()} YER</p></div>
-          <div className="rounded-lg border bg-muted/30 p-3"><p className="text-xs text-muted-foreground">{language === 'ar' ? 'المتحصل / المتبقي' : 'Collected / Remaining'}</p><p className="mt-1 font-bold text-green-600">{investorContracts.reduce((sum, contract) => sum + Number(contract.net_paid_amount ?? contract.paid_amount ?? 0), 0).toLocaleString()} / <span className="text-amber-600">{investorContracts.reduce((sum, contract) => sum + Number(contract.remaining_amount || 0), 0).toLocaleString()}</span></p></div>
-        </div>
-        <div className="overflow-x-auto rounded-lg border">
-          <Table className="min-w-[980px]">
-            <TableHeader><TableRow>
-              <TableHead>{language === 'ar' ? 'العقد' : 'Contract'}</TableHead>
-              <TableHead>{language === 'ar' ? 'الأرض' : 'Land'}</TableHead>
-              <TableHead>{language === 'ar' ? 'الإجمالي' : 'Total'}</TableHead>
-              <TableHead>{language === 'ar' ? 'المحصل' : 'Collected'}</TableHead>
-              <TableHead>{language === 'ar' ? 'المتبقي' : 'Remaining'}</TableHead>
-              <TableHead>{language === 'ar' ? 'طريقة السداد' : 'Payment method'}</TableHead>
-              <TableHead>{language === 'ar' ? 'الحالة' : 'Status'}</TableHead>
-              <TableHead>{language === 'ar' ? 'الإجراء' : 'Action'}</TableHead>
-            </TableRow></TableHeader>
-            <TableBody>
-              {investorContracts.map((contract) => <TableRow key={contract.id}>
-                <TableCell dir="ltr" className="font-medium">{contract.contract_number}</TableCell>
-                <TableCell>{contract.plots.map((plot) => `${plot.location_name || '-'} — ${language === 'ar' ? 'قطعة' : 'Plot'} ${plot.plot_number}`).join(' | ')}</TableCell>
-                <TableCell>{Number(contract.grand_total).toLocaleString()} YER</TableCell>
-                <TableCell className="text-green-600">{Number(contract.net_paid_amount ?? contract.paid_amount).toLocaleString()} YER</TableCell>
-                <TableCell className="text-amber-600">{Number(contract.remaining_amount).toLocaleString()} YER</TableCell>
-                <TableCell>{language === 'ar' ? FREQUENCY_LABELS[contract.payment_frequency].ar : FREQUENCY_LABELS[contract.payment_frequency].en}</TableCell>
-                <TableCell><Badge variant={contract.status === 'active' ? 'default' : 'secondary'}>{contract.status === 'active' ? language === 'ar' ? 'نشط' : 'Active' : language === 'ar' ? 'ملغي' : 'Cancelled'}</Badge></TableCell>
-                <TableCell>
-                  <div className="flex flex-wrap items-center gap-1">
-                    <Button size="sm" variant="outline" className="gap-1" onClick={() => setSelectedAgriContract(contract)}>
-                      <Eye size={14} />{language === 'ar' ? 'عرض العقد' : 'View contract'}
-                    </Button>
-                    {contract.status === 'active' && contract.installments.find((installment) => Number(installment.remaining) > 0) ? (() => {
-                    const installment = contract.installments.find((item) => Number(item.remaining) > 0)!;
-                    return <Button size="sm" className="gap-1" onClick={() => submitAgriCollection(contract, installment.id)}><Wallet size={14} />{language === 'ar' ? 'تحصيل' : 'Collect'}</Button>;
-                    })() : null}
-                  </div>
-                </TableCell>
-              </TableRow>)}
-            </TableBody>
-          </Table>
-        </div>
-        {agriContractsLoading && <p className="text-sm text-muted-foreground">{language === 'ar' ? 'جاري تحميل العقود...' : 'Loading contracts...'}</p>}
-      </div>;
-    })() : statementLoading ? <div className="py-10 text-center text-muted-foreground">{language === 'ar' ? 'جاري تحميل كل المعاملات...' : 'Loading transactions...'}</div> : customerStatement && <div className="space-y-5">
+    {statementLoading ? <div className="py-10 text-center text-muted-foreground">{language === 'ar' ? 'جاري تحميل كل المعاملات...' : 'Loading transactions...'}</div> : customerStatement && <div className="space-y-5">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
         {[['المعاملات', customerStatement.summary.transactions_count], ['إجمالي المشتريات', `${Number(customerStatement.summary.total_purchases).toLocaleString()} YER`], ['المدفوع', `${Number(customerStatement.summary.total_paid).toLocaleString()} YER`], ['المتبقي', `${Number(customerStatement.summary.outstanding_balance).toLocaleString()} YER`], ['المتاح الائتماني', `${Number(customerStatement.summary.available_credit).toLocaleString()} YER`], ['نقاط الولاء', Number(customerStatement.customer?.loyalty_points ?? customerStatement.customer?.point ?? 0).toLocaleString()]].map(([label, value]) => <div key={String(label)} className="rounded-lg border bg-muted/30 p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 font-bold">{value}</p></div>)}
       </div>
@@ -1698,12 +1287,12 @@ const handleToggleStatus = (customer: Customer) => {
             onChange={(e) => setEditCustomer({ ...editCustomer, address: e.target.value })}
           />
         </div>
-        {!isAgri && <div className="rounded-md border bg-muted/20 p-3 space-y-2">
+        <div className="rounded-md border bg-muted/20 p-3 space-y-2">
           <p className="text-sm font-medium">بيانات دخول بوابة العميل</p>
           <Input placeholder="البريد المستخدم للدخول" type="email" value={editCustomer.portal_email} onChange={(e) => setEditCustomer({ ...editCustomer, portal_email: e.target.value })} dir="ltr" />
           <Input placeholder="كلمة مرور جديدة (8 أحرف على الأقل)" type="password" value={editCustomer.portal_password} onChange={(e) => setEditCustomer({ ...editCustomer, portal_password: e.target.value })} dir="ltr" />
           <p className="text-xs text-muted-foreground">اترك كلمة المرور فارغة إذا كنت لا تريد تغيير بيانات الدخول.</p>
-        </div>}
+        </div>
         
         <div className="flex gap-2">
           <Button
@@ -1744,5 +1333,8 @@ const handleToggleStatus = (customer: Customer) => {
     </MainLayout>
   );
 };
+
+/** نشاط الاستثمار الزراعي ليه صفحة عملاء مبنية على العقود والأقساط */
+const CRM = () => (useAuth().user?.business_type === 'agri_investment' ? <AgriCustomers /> : <GeneralCustomers />);
 
 export default CRM;

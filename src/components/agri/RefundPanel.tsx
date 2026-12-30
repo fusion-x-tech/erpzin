@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { AlertCircle, Check, HandCoins, Printer, Undo2, Warehouse } from "lucide-react";
+import { AlertCircle, Ban, Check, HandCoins, Printer, Undo2, Warehouse } from "lucide-react";
 import {
     AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
@@ -13,7 +13,7 @@ import { activePlots } from "./landReturn";
 import LandReturnForm, { outClass } from "./LandReturnForm";
 import PaymentMethodFields from "./PaymentMethodFields";
 import Receipt from "./Receipt";
-import { Empty, Field, inputClass, Meter } from "./shared";
+import { Empty, Field, inputClass } from "./shared";
 import { refundReceipt } from "./useVoucherPrint";
 import type { ReceiptData } from "./Receipt";
 import { useAgriCan } from "./usePermission";
@@ -21,6 +21,8 @@ import { useAgriCan } from "./usePermission";
 interface Props {
     contract: any; refundable: number; onChange: (c: any) => void;
     onPrint: (data: ReceiptData) => void; onVoucher: (data: ReceiptData) => void; onPrintAgreement: () => void;
+    /** زرار إلغاء العقد بيفتح الفورم على طول */
+    creating: boolean; setCreating: (v: boolean) => void;
 }
 
 function PayForm({ contract, row, last, onDone }: { contract: any; row: any; last: boolean; onDone: (c: any) => void }) {
@@ -67,14 +69,13 @@ function PayForm({ contract, row, last, onDone }: { contract: any; row: any; las
     );
 }
 
-export default function RefundPanel({ contract: c, refundable, onChange, onPrint, onVoucher, onPrintAgreement }: Props) {
+export default function RefundPanel({ contract: c, refundable, onChange, onPrint, onVoucher, onPrintAgreement, creating, setCreating }: Props) {
     const can = useAgriCan();
     const plan = c.refund_plan;
     const open = Boolean(plan?.open) && c.status === "active";
     const rows: any[] = plan?.installments ?? [];
     const next = rows.find((r) => r.status === "pending" || r.status === "partial");
     const [active, setActive] = useState<number | null>(null);
-    const [creating, setCreating] = useState(false);
     const [stopping, setStopping] = useState(false);
     useEffect(() => { setActive(null); }, [c.id]);
 
@@ -127,11 +128,20 @@ export default function RefundPanel({ contract: c, refundable, onChange, onPrint
         const allowed = c.status === "active" && can("refund") && activePlots(c).length > 0;
         return (
             <div className="space-y-5">
+                {c.status !== "active" && (
+                    <section className="space-y-3 rounded-2xl border p-4">
+                        <h3 className="flex items-center gap-2 font-extrabold"><Ban className="h-4 w-4 text-muted-foreground" />العقد اتلغى واتقفل حسابه</h3>
+                        <dl className="grid grid-cols-3 gap-3">
+                            {([["العميل كان دافع", num(c.paid_amount)], ["رجعله", num(c.refunded_amount)], ["فضل عند الشركة", refundable]] as const).map(([k, v]) => <div key={k}><dt className="text-xs text-muted-foreground">{k}</dt><dd className="text-xl font-black tabular-nums">{fmt(v)}</dd></div>)}
+                        </dl>
+                        {plan && <Button variant="outline" className="h-10 rounded-xl" onClick={onPrintAgreement}><Printer className="me-2 h-4 w-4" />طباعة اتفاق الاسترجاع</Button>}
+                    </section>
+                )}
                 {allowed && creating ? <LandReturnForm contract={c} refundable={refundable} onCancel={() => setCreating(false)} onChange={(n) => { setCreating(false); onChange(n); }} />
                     : allowed ? (
-                        <Empty icon={Undo2} title={`العميل دافع ${fmt(refundable)}`} text="رجّع الأرض كلها أو قطع منها، وحدد الفلوس اللي ياخدها وعلى كام دفعة."
-                            action={<Button className={outClass} onClick={() => setCreating(true)}><Undo2 className="me-2 h-4 w-4" />ارتجاع أرض</Button>} />
-                    ) : !history && !land && <Empty icon={Undo2} title="مفيش استرجاع على العقد" text={c.status !== "active" ? "العقد ملغي." : "محتاج صلاحية الاسترجاع علشان ترجّع أرض."} />}
+                        <Empty icon={Undo2} title={`العميل دافع ${fmt(refundable)}`} text="الغي العقد كله أو رجّع قطع منه، وحدد الفلوس اللي ياخدها وعلى كام دفعة."
+                            action={<Button className={outClass} onClick={() => setCreating(true)}><Undo2 className="me-2 h-4 w-4" />إلغاء العقد أو ارتجاع أرض</Button>} />
+                    ) : c.status === "active" && !history && !land && <Empty icon={Undo2} title="مفيش استرجاع على العقد" text="محتاج صلاحية الاسترجاع علشان تلغي العقد أو ترجّع أرض." />}
                 {land}
                 {history}
             </div>
@@ -140,59 +150,64 @@ export default function RefundPanel({ contract: c, refundable, onChange, onPrint
 
     return (
         <div className="space-y-5">
-            <section className="space-y-3 rounded-2xl bg-[#9A3B26] p-5 text-white">
-                <div className="flex flex-wrap items-end justify-between gap-3">
+            <section className="space-y-4 rounded-2xl bg-[#9A3B26] p-5 text-white">
+                <div className="flex flex-wrap items-center justify-between gap-4">
                     <div>
-                        <p className="text-sm text-white/80">باقي للعميل</p>
+                        <p className="text-sm text-white/85">{plan.closes_contract ? "إلغاء العقد: باقي للعميل" : "ارتجاع أرض: باقي للعميل"}</p>
                         <p className="text-4xl font-black tabular-nums">{fmt(plan.remaining)}</p>
+                        <p className="mt-1 text-sm text-white/85">اتصرف {fmt(plan.paid)} من {fmt(plan.total)}</p>
                     </div>
-                    {next && <p className="text-sm">القسط الجاي <b className="tabular-nums">{fmt(next.remaining)}</b> يوم <b className="tabular-nums">{next.due_date}</b></p>}
+                    {next && can("refund") && (
+                        <Button className="h-auto rounded-xl bg-white px-5 py-3 text-start text-[#7F2F1D] hover:bg-white/90" onClick={() => setActive(next.id)}>
+                            <HandCoins className="me-3 h-5 w-5 shrink-0" />
+                            <span><span className="block text-base font-extrabold tabular-nums">صرف {fmt(next.remaining)}</span><span className="block text-xs font-semibold">دفعة {next.sequence} من {rows.length}، {next.due_date < today() ? "كان معادها" : "معادها"} {next.due_date}</span></span>
+                        </Button>
+                    )}
                 </div>
-                <Meter value={(plan.paid / plan.total) * 100} label="نسبة الاسترجاع" className="h-2 !bg-white/20 [&>div]:!bg-white" />
-                <p className="text-xs text-white/85">اتصرف {fmt(plan.paid)} من {fmt(plan.total)}. {plan.closes_contract ? "التحصيل واقف، والعقد هيتقفل بعد آخر قسط." : plan.land ? "العقد مستمر بباقي الأرض." : "العقد مستمر."}{plan.reason ? ` السبب: ${plan.reason}` : ""}</p>
+                <div role="progressbar" aria-label="نسبة الاسترجاع" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((plan.paid / plan.total) * 100)} className="flex h-2.5 gap-1">
+                    {rows.map((r) => <span key={r.id} className="overflow-hidden rounded-full bg-white/25" style={{ flex: num(r.amount) }}><span className="block h-full bg-white" style={{ width: `${(num(r.paid_amount) / num(r.amount)) * 100}%` }} /></span>)}
+                </div>
+                <p className="text-sm text-white/90">{plan.closes_contract ? "التحصيل واقف، والعقد هيتقفل لوحده بعد آخر دفعة." : plan.land ? "العقد مستمر بباقي الأرض." : "العقد مستمر."}{plan.reason ? ` السبب: ${plan.reason}.` : ""}</p>
             </section>
 
-            <ol className="space-y-2">
-                {rows.map((r) => {
-                    const done = r.status === "paid";
-                    const late = !done && r.due_date < today();
-                    const isOpen = active === r.id;
-                    return (
-                        <li key={r.id} className={`overflow-hidden rounded-xl border ${isOpen ? "border-[#9A3B26] shadow-lg" : late ? "border-amber-500/60" : ""}`}>
-                            <div className="flex flex-wrap items-center gap-3 p-3">
-                                <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg text-sm font-black ${done ? "bg-[#2F7D4F] text-white" : late ? "bg-amber-500 text-white" : "bg-muted"}`}>{done ? <Check className="h-4 w-4" /> : r.sequence}</span>
-                                <div className="min-w-0 flex-1">
-                                    <p className="font-bold tabular-nums">{fmt(r.amount)}{r.status === "partial" && <span className="ms-2 text-xs font-normal text-muted-foreground">اتصرف منه {fmt(r.paid_amount)}</span>}</p>
-                                    <p className={`text-xs ${late ? "font-bold text-amber-700 dark:text-amber-400" : "text-muted-foreground"}`}>{done ? "اتصرف" : late ? "فات معاده" : "معاده"} {r.due_date}</p>
+            <section className="overflow-hidden rounded-2xl border">
+                <h3 className="flex items-center justify-between bg-muted/50 px-4 py-3 text-sm font-bold"><span>دفعات العميل</span><span className="font-normal text-muted-foreground">{rows.filter((r) => r.status === "paid").length} من {rows.length} اتصرفوا</span></h3>
+                <ol className="divide-y">
+                    {rows.map((r) => {
+                        const done = r.status === "paid";
+                        const late = !done && r.due_date < today();
+                        const isOpen = active === r.id;
+                        return (
+                            <li key={r.id} ref={isOpen ? (el) => el?.scrollIntoView({ block: "nearest", behavior: "smooth" }) : undefined} className={isOpen ? "bg-[#FBF1EE]/60 dark:bg-[#9A3B26]/10" : ""}>
+                                <div className="flex min-h-16 items-center gap-3 px-4 py-2">
+                                    <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-full text-sm font-black ${done ? "bg-[#2F7D4F] text-white" : late ? "bg-[#9A3B26] text-white" : "border-2"}`}>{done ? <Check className="h-4 w-4" /> : r.sequence}</span>
+                                    <p className="w-28 shrink-0 text-sm tabular-nums sm:w-36"><span className="block font-semibold">{r.due_date}</span><span className={`text-xs ${late ? "font-bold text-[#9A3B26] dark:text-[#E9A08D]" : "text-muted-foreground"}`}>{done ? "اتصرفت" : late ? "فات معادها" : "لسه معادها"}</span></p>
+                                    <p className={`min-w-0 flex-1 text-lg font-extrabold tabular-nums ${done ? "text-muted-foreground" : ""}`}>{fmt(r.amount)}{r.status === "partial" && <span className="block text-xs font-normal text-muted-foreground">اتصرف منها {fmt(r.paid_amount)}، باقي {fmt(r.remaining)}</span>}</p>
+                                    {!done && can("refund") && <Button variant="outline" className="h-10 rounded-xl" aria-expanded={isOpen} onClick={() => setActive(isOpen ? null : r.id)}>{isOpen ? "إغلاق" : "صرف"}</Button>}
                                 </div>
-                                {done ? <span className="text-xs font-bold text-[#2F7D4F]">تم</span> : can("refund") && (
-                                    <Button className={`h-10 ${isOpen ? "rounded-xl" : outClass}`} variant={isOpen ? "outline" : "default"} aria-expanded={isOpen} onClick={() => setActive(isOpen ? null : r.id)}>
-                                        {isOpen ? "إغلاق" : <><HandCoins className="me-2 h-4 w-4" />صرف</>}
-                                    </Button>
-                                )}
-                            </div>
-                            {isOpen && <PayForm key={`${r.id}-${r.remaining}`} contract={c} row={r} last={rows.filter((x) => x.status !== "paid").length === 1} onDone={paid} />}
-                        </li>
-                    );
-                })}
-            </ol>
+                                {isOpen && <PayForm key={`${r.id}-${r.remaining}`} contract={c} row={r} last={rows.filter((x) => x.status !== "paid").length === 1} onDone={paid} />}
+                            </li>
+                        );
+                    })}
+                </ol>
+            </section>
 
             {land}
             {history}
             <div className="flex flex-wrap justify-between gap-2">
                 <Button variant="outline" className="h-10 rounded-xl" onClick={onPrintAgreement}><Printer className="me-2 h-4 w-4" />طباعة اتفاق الاسترجاع</Button>
-                {can("refund") && <Button variant="ghost" className="h-10 text-destructive" onClick={() => setStopping(true)}>إيقاف الخطة</Button>}
+                {can("refund") && <Button variant="ghost" className="h-10 text-destructive" onClick={() => setStopping(true)}>{plan.closes_contract ? "التراجع عن الإلغاء" : "إيقاف الخطة"}</Button>}
             </div>
 
             <AlertDialog open={stopping} onOpenChange={setStopping}>
                 <AlertDialogContent dir="rtl">
                     <AlertDialogHeader className="text-start sm:text-start">
-                        <AlertDialogTitle>إيقاف خطة الاسترجاع؟</AlertDialogTitle>
+                        <AlertDialogTitle>{plan.closes_contract ? "ترجع عن إلغاء العقد؟" : "إيقاف خطة الاسترجاع؟"}</AlertDialogTitle>
                         <AlertDialogDescription>{plan.land && "الأرض هترجع من المخزن للعميل، والخصم هيتعكس، وأقساطه ترجع لقيمتها. "}باقي {fmt(plan.remaining)} مش هيتصرف، والعقد يرجع للتحصيل. اللي اتصرف ({fmt(plan.paid)}) بيفضل مسجل ويتضاف على أقساط العميل.</AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter className="gap-2">
                         <AlertDialogCancel>رجوع</AlertDialogCancel>
-                        <AlertDialogAction className="bg-destructive text-destructive-foreground hover:bg-destructive/90" disabled={stop.isPending} onClick={(e) => { e.preventDefault(); stop.mutate(); }}>إيقاف الخطة</AlertDialogAction>
+                        <AlertDialogAction className="bg-destructive text-destructive-foreground hover:bg-destructive/90" disabled={stop.isPending} onClick={(e) => { e.preventDefault(); stop.mutate(); }}>{plan.closes_contract ? "رجّع العقد شغال" : "إيقاف الخطة"}</AlertDialogAction>
                     </AlertDialogFooter>
                 </AlertDialogContent>
             </AlertDialog>

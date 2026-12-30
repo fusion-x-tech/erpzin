@@ -11,6 +11,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { agriService, type AgriCashRow, type AgriReport } from "@/services/AgriService";
 import { addMonths, fmt, METHODS, today, type Method } from "@/services/agriPayments";
 import { Chip, Field, inputClass, Meter, selectClass } from "@/components/agri/shared";
+import CustomersBoard from "@/components/agri/CustomersBoard";
+import CustomerSheet from "@/components/agri/CustomerSheet";
+import type { CustomerRow } from "@/components/agri/customerBoard";
 import { useCompany } from "@/components/agri/printSettings";
 import type { ContractTab } from "@/components/agri/ContractDetailsDialog";
 import api from "@/lib/api";
@@ -123,6 +126,9 @@ export default function AgriReports() {
     const [repId, setRepId] = useState("");
     const [tab, setTab] = useState("overview");
     const [viewed, setViewed] = useState<{ id: number; tab: ContractTab } | null>(null);
+    const [customer, setCustomer] = useState<CustomerRow | null>(null);
+    // تبويب العملاء بيمشي بالشهر وليه فلاتره وطباعته
+    const byMonth = tab === "customers";
     const [from, to] = range;
     const valid = Boolean(from && to && from <= to);
     const company = useCompany();
@@ -236,6 +242,7 @@ export default function AgriReports() {
     const openRow = (contractTab: ContractTab) => (row: AgriCashRow) => setViewed({ id: row.contract_id, tab: contractTab });
     const sections = (all: boolean): Record<string, { title: string; body: React.ReactNode }> | null => r ? {
         overview: { title: "الملخص", body: overview },
+        customers: { title: "العملاء بالشهر", body: all ? null : <CustomersBoard onOpen={setCustomer} /> },
         collections: { title: "التحصيلات", body: <ReportTable all={all} rows={r.collections} columns={cashColumns(false)} keyOf={(x) => x.id} onRow={openRow("payments")} empty="مفيش تحصيلات في الفترة دي." /> },
         refunds: { title: "الاسترجاع", body: <ReportTable all={all} rows={r.refunds} columns={cashColumns(true)} keyOf={(x) => x.id} onRow={openRow("refund")} empty="مفيش مبالغ اتصرفت للعملاء في الفترة دي." /> },
         receivables: { title: "مديونيات العملاء", body: <ReportTable all={all} rows={r.receivables} columns={receivableColumns} keyOf={(_, i) => i} empty="مفيش عقود شغالة." /> },
@@ -255,13 +262,13 @@ export default function AgriReports() {
             <div dir="rtl" className="mx-auto w-full max-w-[1480px] space-y-5 pb-8">
                 <header className="flex flex-wrap items-center justify-between gap-3">
                     <h1 className="text-2xl font-black">تقارير الاستثمار الزراعي</h1>
-                    <div className="flex gap-2">
+                    <div className={byMonth ? "hidden" : "flex gap-2"}>
                         <Button variant="outline" className="h-11 rounded-xl" disabled={!r} onClick={exportExcel}><FileSpreadsheet className="me-2 h-4 w-4" />Excel</Button>
                         <Button variant="outline" className="h-11 rounded-xl" disabled={!r} onClick={() => { setPrinting(false); setTimeout(() => setPrinting(true)); }}><Printer className="me-2 h-4 w-4" />طباعة</Button>
                     </div>
                 </header>
 
-                <section className="grid items-end gap-4 rounded-2xl border bg-card p-4 md:grid-cols-2 xl:grid-cols-4">
+                <section className={`items-end gap-4 rounded-2xl border bg-card p-4 md:grid-cols-2 xl:grid-cols-4 ${byMonth ? "hidden" : "grid"}`}>
                     <Field label="من"><Input className={inputClass} type="date" value={from} max={to || undefined} onChange={(e) => setRange([e.target.value, to])} /></Field>
                     <Field label="إلى"><Input className={inputClass} type="date" value={to} min={from || undefined} onChange={(e) => setRange([from, e.target.value])} /></Field>
                     <Field label="الأرض">
@@ -309,6 +316,7 @@ export default function AgriReports() {
                     </>}
                 </div>
             </div>
+            {customer && <CustomerSheet row={customer} onClose={() => setCustomer(null)} onContract={(id, contractTab) => { setCustomer(null); setViewed({ id, tab: contractTab }); }} />}
             {viewed && <Suspense fallback={null}><ContractDetailsDialog key={viewed.id} contractId={viewed.id} initialTab={viewed.tab} onClose={() => setViewed(null)} /></Suspense>}
         </MainLayout>
     );

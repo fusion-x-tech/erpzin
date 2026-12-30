@@ -556,6 +556,7 @@ const JournalEntryManager: React.FC<{ language: string }> = ({ language }) => {
         orderBy: 'journal_entries.id',
         orderByDirection: 'desc',
         perPage,
+        page: currentPage,
         paginate: true
       });
       return response.data;
@@ -755,15 +756,10 @@ const JournalEntryManager: React.FC<{ language: string }> = ({ language }) => {
   const isBalanced = useMemo(() => 
     Math.abs(totalDebit - totalCredit) < 0.01, [totalDebit, totalCredit]);
 
-  const filteredEntries = useMemo(() => {
-    if (!debouncedSearch) return entries;
-    const query = debouncedSearch.toLowerCase();
-    return entries.filter(e =>
-      e.id.toString().includes(query) ||
-      e.description_en?.toLowerCase().includes(query) ||
-      e.description_ar?.toLowerCase().includes(query)
-    );
-  }, [entries, debouncedSearch]);
+  // البحث بيتم على السيرفر (رقم القيد والوصف والملاحظات)
+  const filteredEntries = entries;
+
+  useEffect(() => { setCurrentPage(1); }, [debouncedSearch, statusFilter, dateFrom, dateTo]);
 
   const stats: JournalEntryStats = useMemo(() => {
     const byStatus = {
@@ -1185,7 +1181,10 @@ const JournalEntryManager: React.FC<{ language: string }> = ({ language }) => {
                           <TableRow key={entry.id} className="hover:bg-muted/50">
                             <TableCell className="font-mono font-medium">{String(entry.id).padStart(4, '0')}</TableCell>
                             <TableCell>{formatDate(entry.entry_date || entry.created_at)}</TableCell>
-                            <TableCell className="max-w-xs truncate">{getDescription(entry)}</TableCell>
+                            <TableCell className="max-w-md">
+                              <span className="block truncate">{getDescription(entry)}</span>
+                              {(entry as any).entry_number && <bdi dir="ltr" className="block truncate font-mono text-xs text-muted-foreground">{(entry as any).entry_number}</bdi>}
+                            </TableCell>
                             <TableCell className="text-right font-medium">{formatAmount(entry.total_debit || '0')}</TableCell>
                             <TableCell className="text-right font-medium">{formatAmount(entry.total_credit || '0')}</TableCell>
                             <TableCell className="text-center">{getStatusBadge(entry.status)}</TableCell>
