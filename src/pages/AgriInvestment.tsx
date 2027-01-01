@@ -12,11 +12,9 @@ import {
   Leaf,
   MapPin,
   Plus,
-  Search,
   Settings2,
   Sprout,
   Wallet,
-  X,
   TrendingUp,
   CircleDollarSign,
   Undo2,
@@ -25,15 +23,14 @@ import {
 
 import MainLayout from "@/components/layout/MainLayout";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { useDebounce } from "@/hooks/use-debounce";
 import { agriService, type AgriAgendaRow } from "@/services/AgriService";
 import { useAgriCan } from "@/components/agri/usePermission";
 import type { ContractTab } from "@/components/agri/ContractDetailsDialog";
 import LandMap, { type Parcel } from "@/components/agri/LandMap";
 import LandStore from "@/components/agri/LandStore";
-import SeasonStrip, { isLate } from "@/components/agri/SeasonStrip";
-import { Empty, Segmented } from "@/components/agri/shared";
+import ContractsIndex, { type Status } from "@/components/agri/ContractsIndex";
+import { Empty } from "@/components/agri/shared";
 import { fmt, num, today } from "@/services/agriPayments";
 
 const ContractFormDialog = lazy(() => import("@/components/agri/ContractFormDialog"));
@@ -43,7 +40,6 @@ const SettingsDialog = lazy(() => import("@/components/agri/SettingsDialog"));
 const PER_PAGE = 20;
 
 type Mode = "overview" | "contracts" | "locations";
-type Status = "all" | "active" | "refunding" | "cancelled";
 type Agenda = "overdue" | "soon" | "refunds_due";
 
 const TITLES: Record<Mode, string> = {
@@ -391,7 +387,7 @@ export default function AgriInvestment({
   const summaryQ = useQuery({
     queryKey: ["agri-summary"],
     queryFn: () => agriService.getSummary(),
-    enabled: mode === "overview",
+    enabled: mode !== "locations",
   });
 
   const locations: any[] = locationsQ.data ?? [];
@@ -910,233 +906,22 @@ export default function AgriInvestment({
 
           {/* Contracts Page */}
           {mode === "contracts" && (
-            <section className="space-y-5">
-              <div className="overflow-hidden rounded-3xl bg-[#174C3C] p-5 text-white sm:p-6">
-                <div className="flex flex-wrap items-center justify-between gap-4">
-                  <div>
-                    <p className="text-sm text-emerald-100">
-                      متابعة وإدارة الاتفاقيات
-                    </p>
-
-                    <h2 className="mt-2 text-2xl font-black !text-white">
-                      عقود الاستثمار
-                    </h2>
-
-                    <p className="mt-2 text-sm text-emerald-100/80">
-                      جميع العقود والعملاء والأقساط في مكان واحد.
-                    </p>
-                  </div>
-
-                  <div className="grid h-14 w-14 place-items-center rounded-2xl bg-white/10 text-[#E5B64D]">
-                    <FileText className="h-7 w-7" />
-                  </div>
-                </div>
-              </div>
-
-              {/* Filters */}
-              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-                  <div>
-                    <h3 className="font-extrabold text-slate-800">
-                      قائمة العقود
-                    </h3>
-                    <p className="mt-1 text-xs text-slate-400">
-                      ابحث عن العقد أو حدد حالته.
-                    </p>
-                  </div>
-
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-                    <div className="w-full sm:w-auto">
-                      <Segmented<Status>
-                        label="حالة العقد"
-                        value={status}
-                        onChange={(next) => { setStatus(next); setPage(1); }}
-                        options={[
-                          { value: "all", label: "الكل" },
-                          { value: "active", label: "نشط" },
-                          { value: "refunding", label: "استرجاع" },
-                          { value: "cancelled", label: "ملغي" },
-                        ]}
-                      />
-                    </div>
-
-                    <div className="relative w-full sm:w-72">
-                      <Search className="absolute start-3 top-3.5 h-4 w-4 text-slate-400" />
-
-                      <Input
-                        className="h-11 rounded-xl border-slate-200 bg-slate-50 pe-9 ps-9 focus-visible:bg-white"
-                        placeholder="رقم العقد أو اسم العميل..."
-                        value={search}
-                        onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-                      />
-
-                      {search && (
-                        <button
-                          type="button"
-                          aria-label="مسح البحث"
-                          onClick={() => { setSearch(""); setPage(1); }}
-                          className="absolute end-3 top-3.5 text-slate-400 transition hover:text-red-500"
-                        >
-                          <X className="h-4 w-4" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Results */}
-              {contractsQ.isLoading && <Skeleton />}
-
-              {contractsQ.isSuccess && contracts.length === 0 && (
-                <div className="rounded-2xl border border-slate-200 bg-white p-6">
-                  <Empty
-                    icon={FileText}
-                    title={
-                      search || status !== "all"
-                        ? "لا توجد نتائج مطابقة"
-                        : "لا توجد عقود حتى الآن"
-                    }
-                    text={
-                      search || status !== "all"
-                        ? "جرب تغيير كلمة البحث أو حالة العقد."
-                        : "ابدأ بإنشاء أول عقد استثمار زراعي."
-                    }
-                    action={
-                      !search && status === "all" && can("create") ? (
-                        <Button
-                          className={primaryButton}
-                          onClick={() => setShowForm(true)}
-                        >
-                          <Plus className="me-2 h-4 w-4" />
-                          إنشاء أول عقد
-                        </Button>
-                      ) : undefined
-                    }
-                  />
-                </div>
-              )}
-
-              {contracts.length > 0 && (
-                <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-                  <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/70 px-4 py-3">
-                    <span className="text-sm font-bold text-slate-700">
-                      نتائج العقود
-                    </span>
-
-                    <span className="rounded-full bg-[#EAF3ED] px-3 py-1 text-xs font-bold text-[#246344]">
-                      {pagination?.total ?? contracts.length} عقد
-                    </span>
-                  </div>
-
-                  <div className="divide-y divide-slate-100">
-                    {contracts.map((c) => {
-                      const lateCount =
-                        c.status === "active" && !c.refund_plan?.closes_contract
-                          ? (c.installments ?? []).filter(isLate).length
-                          : 0;
-
-                      const cancelled = c.status !== "active";
-
-                      return (
-                        <button
-                          key={c.id}
-                          type="button"
-                          onClick={() => setViewed({ id: c.id, tab: c.refund_plan?.open ? "refund" : "payments" })}
-                          className={`group grid w-full gap-4 p-4 text-start transition hover:bg-[#F7FAF7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#E5B64D] md:grid-cols-[minmax(12rem,1fr)_2fr_10rem] md:items-center ${cancelled ? "opacity-60" : ""
-                            }`}
-                        >
-                          {/* Customer */}
-                          <div className="flex min-w-0 items-center gap-3">
-                            <div
-                              className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${cancelled
-                                ? "bg-slate-100 text-slate-500"
-                                : "bg-[#EAF3ED] text-[#246344]"
-                                }`}
-                            >
-                              <FileText className="h-5 w-5" />
-                            </div>
-
-                            <div className="min-w-0">
-                              <p className="truncate font-extrabold text-slate-800">
-                                {c.customer?.name || "عميل غير محدد"}
-                              </p>
-
-                              <p className="mt-1 text-xs text-slate-400">
-                                <bdi dir="ltr">
-                                  {c.contract_number}
-                                </bdi>
-                              </p>
-                            </div>
-                          </div>
-
-                          {/* Installments */}
-                          <div className="min-w-0 space-y-2">
-                            <SeasonStrip
-                              rows={c.installments ?? []}
-                            />
-
-                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                              <span className="text-slate-500">
-                                تم تحصيل{" "}
-                                <b className="text-slate-800">
-                                  {money(c.net_paid_amount)}
-                                </b>
-                                {" "}من{" "}
-                                <b className="text-slate-800">
-                                  {money(c.grand_total)}
-                                </b>
-                              </span>
-
-                              {cancelled ? (
-                                <span className="rounded-full bg-slate-100 px-2.5 py-1 font-bold text-slate-500">
-                                  ملغي
-                                </span>
-                              ) : c.refund_plan?.open ? (
-                                <span className="rounded-full bg-amber-100 px-2.5 py-1 font-bold text-amber-900">
-                                  استرجاع، باقي {money(c.refund_plan.remaining)}
-                                </span>
-                              ) : lateCount > 0 ? (
-                                <span className="rounded-full bg-red-50 px-2.5 py-1 font-bold text-red-600">
-                                  {lateCount} قسط متأخر
-                                </span>
-                              ) : (
-                                <span className="rounded-full bg-green-50 px-2.5 py-1 font-bold text-green-700">
-                                  منتظم
-                                </span>
-                              )}
-                            </div>
-                          </div>
-
-                          {/* Remaining */}
-                          <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-3 md:block md:border-0 md:pt-0 md:text-end">
-                            <div>
-                              <p className="text-xs text-slate-400">
-                                المبلغ المتبقي
-                              </p>
-
-                              <p className="mt-1 text-xl font-black tabular-nums text-slate-900">
-                                {money(c.remaining_amount)}
-                              </p>
-                            </div>
-
-                            <ArrowUpLeft className="h-5 w-5 text-slate-300 transition group-hover:text-[#174C3C]" />
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {pagination && pagination.last_page > 1 && (
-                    <nav aria-label="صفحات العقود" className="flex items-center justify-center gap-4 border-t border-slate-100 p-4 text-sm">
-                      <Button variant="outline" className="h-10 rounded-xl" disabled={page <= 1 || contractsQ.isFetching} onClick={() => setPage(page - 1)}>السابق</Button>
-                      <span className="tabular-nums text-slate-600">{pagination.current_page} من {pagination.last_page}</span>
-                      <Button variant="outline" className="h-10 rounded-xl" disabled={page >= pagination.last_page || contractsQ.isFetching} onClick={() => setPage(page + 1)}>التالي</Button>
-                    </nav>
-                  )}
-                </div>
-              )}
-            </section>
+            <ContractsIndex
+              summary={summary}
+              contracts={contracts}
+              pagination={pagination}
+              loading={contractsQ.isLoading}
+              fetching={contractsQ.isFetching}
+              success={contractsQ.isSuccess}
+              search={search}
+              status={status}
+              page={page}
+              onSearch={(value) => { setSearch(value); setPage(1); }}
+              onStatus={(value) => { setStatus(value); setPage(1); }}
+              onPage={setPage}
+              onOpen={(c) => setViewed({ id: c.id, tab: c.refund_plan?.open ? "refund" : "payments" })}
+              onCreate={can("create") ? () => setShowForm(true) : undefined}
+            />
           )}
         </div>
       </div>
