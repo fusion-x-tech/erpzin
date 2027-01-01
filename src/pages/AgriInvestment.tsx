@@ -1,11 +1,12 @@
 import React, { lazy, Suspense, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ArrowUpLeft,
   Building2,
   CalendarDays,
+  CalendarRange,
   CheckCircle2,
   Clock3,
   FileText,
@@ -30,6 +31,7 @@ import type { ContractTab } from "@/components/agri/ContractDetailsDialog";
 import LandMap, { type Parcel } from "@/components/agri/LandMap";
 import LandStore from "@/components/agri/LandStore";
 import ContractsIndex, { type Status } from "@/components/agri/ContractsIndex";
+import InstallmentsReport from "@/components/agri/InstallmentsReport";
 import { Empty } from "@/components/agri/shared";
 import { fmt, num, today } from "@/services/agriPayments";
 
@@ -349,6 +351,9 @@ export default function AgriInvestment({
   mode?: Mode;
 }) {
   const navigate = useNavigate();
+  // تاب الأقساط جوه صفحة العقود، ومحفوظ في الرابط: ?tab=installments
+  const [params, setParams] = useSearchParams();
+  const installments = mode === "contracts" && params.get("tab") === "installments";
 
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<Status>("all");
@@ -380,14 +385,14 @@ export default function AgriInvestment({
         ...(query ? { search: query } : {}),
         ...(status !== "all" ? { status } : {}),
       }),
-    enabled: mode === "contracts",
+    enabled: mode === "contracts" && !installments,
     placeholderData: keepPreviousData,
   });
 
   const summaryQ = useQuery({
     queryKey: ["agri-summary"],
     queryFn: () => agriService.getSummary(),
-    enabled: mode !== "locations",
+    enabled: mode !== "locations" && !installments,
   });
 
   const locations: any[] = locationsQ.data ?? [];
@@ -679,7 +684,16 @@ export default function AgriInvestment({
 
                   {summary && summary[tab].count > agenda.length && (
                     <p className="mt-3 text-center text-xs text-slate-500">
-                      أقرب {agenda.length} من {summary[tab].count}. الباقي في التقارير.
+                      أقرب {agenda.length} من {summary[tab].count}.{" "}
+                      {tab === "refunds_due" ? "الباقي في التقارير." : (
+                        <button
+                          type="button"
+                          onClick={() => navigate("/agri-investment/contracts?tab=installments")}
+                          className="min-h-8 font-bold text-[#174C3C] underline underline-offset-4"
+                        >
+                          افتح تقرير الأقساط
+                        </button>
+                      )}
                     </p>
                   )}
                 </div>
@@ -906,6 +920,31 @@ export default function AgriInvestment({
 
           {/* Contracts Page */}
           {mode === "contracts" && (
+            <div role="tablist" aria-label="أقسام العقود" className="flex gap-6 border-b border-slate-200">
+              {([
+                [false, "العقود", FileText],
+                [true, "تقرير الأقساط", CalendarRange],
+              ] as const).map(([value, label, Icon]) => (
+                <button
+                  key={label}
+                  type="button"
+                  role="tab"
+                  aria-selected={installments === value}
+                  onClick={() => setParams(value ? { tab: "installments" } : {})}
+                  className={`-mb-px flex h-12 items-center gap-2 border-b-[3px] px-1 text-sm font-extrabold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5B64D] sm:text-base ${installments === value ? "border-[#174C3C] text-[#174C3C]" : "border-transparent text-slate-500 hover:text-slate-800"}`}
+                >
+                  <Icon className="h-4 w-4" />
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {installments && (
+            <InstallmentsReport onOpen={(id, side, focus) => setViewed(side === "refund" ? { id, tab: "refund" } : { id, focus })} />
+          )}
+
+          {mode === "contracts" && !installments && (
             <ContractsIndex
               summary={summary}
               contracts={contracts}

@@ -216,6 +216,86 @@ export interface AgriReport {
   representatives: { name: string; contracts: number; value: number; collected: number }[];
 }
 
+/** collect = على العملاء، refund = استرجاع للعملاء */
+export type InstallmentSide = "collect" | "refund";
+export type InstallmentStatus = "overdue" | "upcoming" | "paid" | "all";
+export type InstallmentAging = "d30" | "d60" | "d90" | "older";
+
+export interface AgriInstallmentFilters {
+  side: InstallmentSide;
+  status: InstallmentStatus;
+  /** من/إلى (YYYY-MM-DD): تاريخ الاستحقاق، ومع paid تاريخ التحصيل أو الصرف الفعلي */
+  from?: string;
+  to?: string;
+  aging?: InstallmentAging;
+  /** طريقة الدفع، مع paid بس */
+  method?: string;
+  type?: "crops" | "services";
+  location_id?: number;
+  search?: string;
+  sort?: "date" | "amount";
+  page?: number;
+  per_page?: number;
+}
+
+/** سند فعلي: إيصال تحصيل أو سند صرف */
+export interface AgriVoucher {
+  id: number;
+  date: string | null;
+  time: string | null;
+  amount: number;
+  method: string;
+  receipt_number: string | null;
+  reference: string | null;
+  bank_name: string | null;
+  cheque_number: string | null;
+  cheque_date: string | null;
+  treasury: string | null;
+  cashier: string | null;
+  notes: string | null;
+}
+
+export interface AgriInstallmentRow {
+  /** رقم القسط، أو رقم السند مع paid */
+  id: number;
+  installment_id: number | null;
+  contract_id: number;
+  contract_number: string | null;
+  customer_name: string | null;
+  phone: string | null;
+  representative: string | null;
+  land: string | null;
+  /** collect: محاصيل أو خدمات. refund: الأرض كلها، أو قطع منها، أو رد مبلغ من غير أرض */
+  type: "crops" | "services" | "all" | "plots" | "money";
+  /** سبب الارتجاع */
+  reason: string | null;
+  /** رقم القسط جوه خطته، وعدد أقساطها */
+  number: number | null;
+  of: number | null;
+  due_date: string | null;
+  promised_at: string | null;
+  paid_at: string | null;
+  amount: number;
+  paid_amount: number;
+  remaining: number;
+  status: "overdue" | "upcoming" | "paid";
+  /** سالب = متأخر، صفر = النهارده، موجب = باقي له */
+  days: number;
+  vouchers: AgriVoucher[];
+}
+
+export interface AgriInstallmentTotals { count: number; amount: number; paid: number; remaining: number }
+
+export interface AgriInstallmentsReport {
+  sides: Record<InstallmentSide, { overdue: AgriInstallmentTotals; upcoming: AgriInstallmentTotals }>;
+  tabs: Record<InstallmentStatus, AgriInstallmentTotals>;
+  aging: { key: InstallmentAging; count: number; remaining: number }[];
+  methods: { key: string; count: number; amount: number }[];
+  totals: AgriInstallmentTotals;
+  rows: AgriInstallmentRow[];
+  pagination: { current_page: number; last_page: number; total: number; per_page: number };
+}
+
 export const FREQUENCY_LABELS: Record<PaymentFrequency, { ar: string; en: string; periods: number }> = {
   monthly: { ar: "شهري", en: "Monthly", periods: 12 },
   quarterly: { ar: "ربع سنوي", en: "Quarterly", periods: 4 },
@@ -308,6 +388,10 @@ export const agriService = {
   },
   async getReport(params: Record<string, string | number>): Promise<AgriReport> {
     const r = await api.get("/agri/reports", { params });
+    return r.data.data;
+  },
+  async getInstallmentsReport(params: AgriInstallmentFilters): Promise<AgriInstallmentsReport> {
+    const r = await api.get("/agri/installments", { params });
     return r.data.data;
   },
   /** مين عليه إيه في الشهر (YYYY-MM) */
