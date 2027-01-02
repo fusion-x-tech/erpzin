@@ -9,7 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { agriService, apiErrorMessage } from "@/services/AgriService";
 import { cents, emptyPayment, fmt, METHODS, num, paymentError, today, type Method } from "@/services/agriPayments";
-import { activePlots } from "./landReturn";
+import CollectionSchedule from "./CollectionSchedule";
+import { activePlots, collectionRows, cropsText } from "./landReturn";
 import LandReturnForm, { outClass } from "./LandReturnForm";
 import PaymentMethodFields from "./PaymentMethodFields";
 import Receipt from "./Receipt";
@@ -115,6 +116,7 @@ export default function RefundPanel({ contract: c, refundable, onChange, onPrint
                 <div key={r.id} className="flex flex-wrap items-center gap-x-6 gap-y-2 border-t px-4 py-2.5 text-sm">
                     <div className="min-w-40 flex-1">
                         <p className="font-bold">قطعة <bdi dir="ltr">{r.plot_number}</bdi>، {fmt(r.feddan)} فدان</p>
+                        {r.crops?.length > 0 && <p className="text-sm">{cropsText(r.crops)}</p>}
                         <p className="text-xs text-muted-foreground">{r.location_name}، {r.return_date}، {r.status === "sold" ? "اتحجزت في عقد تاني" : "متاحة للحجز"}</p>
                     </div>
                     <p><span className="block text-xs text-muted-foreground">الراجع للعميل</span><b className="tabular-nums">{fmt(r.refund_amount)}</b></p>
@@ -137,9 +139,15 @@ export default function RefundPanel({ contract: c, refundable, onChange, onPrint
                         {plan && <Button variant="outline" className="h-10 rounded-xl" onClick={onPrintAgreement}><Printer className="me-2 h-4 w-4" />طباعة اتفاق الاسترجاع</Button>}
                     </section>
                 )}
-                {allowed && creating ? <LandReturnForm contract={c} refundable={refundable} onCancel={() => setCreating(false)} onChange={(n) => { setCreating(false); onChange(n); }} />
+                {allowed && creating ? <LandReturnForm contract={c} refundable={refundable} onCancel={() => setCreating(false)} onChange={(n) => {
+                    setCreating(false);
+                    // أول دفعة معادها جه: فورم الصرف يفتح على طول
+                    const due = n.refund_plan?.open && n.refund_plan.installments.find((x: any) => x.status === "pending" && x.due_date <= today());
+                    setActive(due ? due.id : null);
+                    onChange(n);
+                }} />
                     : allowed ? (
-                        <Empty icon={Undo2} title={`العميل دافع ${fmt(refundable)}`} text="الغي العقد كله أو رجّع قطع منه، وحدد الفلوس اللي ياخدها وعلى كام دفعة."
+                        <Empty icon={Undo2} title={`العميل دافع ${fmt(refundable)}`} text="الغي العقد كله أو رجّع محاصيل منه بأرضها، وحدد الفلوس اللي ياخدها وعلى كام دفعة."
                             action={<Button className={outClass} onClick={() => setCreating(true)}><Undo2 className="me-2 h-4 w-4" />إلغاء العقد أو ارتجاع أرض</Button>} />
                     ) : c.status === "active" && !history && !land && <Empty icon={Undo2} title="مفيش استرجاع على العقد" text="محتاج صلاحية الاسترجاع علشان تلغي العقد أو ترجّع أرض." />}
                 {land}
@@ -192,6 +200,7 @@ export default function RefundPanel({ contract: c, refundable, onChange, onPrint
                 </ol>
             </section>
 
+            {!plan.closes_contract && <CollectionSchedule rows={collectionRows(c)} title="جدول التحصيل من العميل" />}
             {land}
             {history}
             <div className="flex flex-wrap justify-between gap-2">

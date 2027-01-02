@@ -122,9 +122,9 @@ export function ContractDocument({ contract: c, settings, company, item }: { con
                     foot={["الإجمالي", `${rows.length} قسط`, sum("amount"), sum("paid_amount"), sum("remaining"), ""]} />;
             })}
             {on("payments") && <PrintTable title={`سجل التحصيلات${shared}`} money={[4]} head={["التاريخ", "البيان", "الطريقة", "رقم الإيصال", "المبلغ"]} rows={payments} foot={["الإجمالي", "", "", "", fmt(collected)]} />}
-            {!item && on("refunds") && c.land_returns?.length > 0 && <PrintTable title="أرض رجعت من العميل" money={[4, 5]} head={["التاريخ", "المكان", "القطعة", "الفدادين", "قيمتها", "الراجع للعميل"]}
-                rows={c.land_returns.map((r: any) => [r.return_date, r.location_name, r.plot_number, fmt(r.feddan), fmt(r.value), fmt(r.refund_amount)])}
-                foot={["الإجمالي", "", "", ...["feddan", "value", "refund_amount"].map((k) => fmt(c.land_returns.reduce((s: number, r: any) => s + num(r[k]), 0)))]} />}
+            {!item && on("refunds") && c.land_returns?.length > 0 && <PrintTable title="أرض رجعت من العميل" money={[5, 6]} head={["التاريخ", "المكان", "القطعة", "المحاصيل", "الفدادين", "قيمتها", "الراجع للعميل"]}
+                rows={c.land_returns.map((r: any) => [r.return_date, r.location_name, r.plot_number, (r.crops ?? []).map((x: any) => x.product_name).filter(Boolean).join("، "), fmt(r.feddan), fmt(r.value), fmt(r.refund_amount)])}
+                foot={["الإجمالي", "", "", "", ...["feddan", "value", "refund_amount"].map((k) => fmt(c.land_returns.reduce((s: number, r: any) => s + num(r[k]), 0)))]} />}
             {!item && on("refunds") && plan && <PrintTable title="جدول رد المبالغ للعميل" money={[2, 3, 4]} head={["الدفعة", "تاريخ الاستحقاق", "القيمة", "المصروف", "الباقي", "الحالة"]}
                 rows={plan.installments.map((r: any) => [r.sequence, r.due_date, fmt(r.amount), fmt(r.paid_amount), fmt(r.remaining), r.status === "paid" ? "اتصرف" : STATUS[r.status]])}
                 foot={["الإجمالي", "", fmt(plan.total), fmt(plan.paid), fmt(plan.remaining), ""]} />}

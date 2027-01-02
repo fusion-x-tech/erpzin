@@ -10,14 +10,15 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { agriService, apiErrorMessage, FREQUENCY_LABELS, type PaymentFrequency } from "@/services/AgriService";
 import { cents, fmt, num, splitRows, today, type Row } from "@/services/agriPayments";
-import { activePlots, installmentsProgress, paidShare, pieceValue, returnEffect } from "./landReturn";
+import CollectionSchedule from "./CollectionSchedule";
+import { activePlots, collectionRows, cropsText, cropValue, installmentsProgress, paidShare, returnEffect } from "./landReturn";
 import { Chip, Field, inputClass, Meter, Segmented } from "./shared";
 
 export const outClass = "rounded-xl bg-[#9A3B26] font-bold text-white hover:bg-[#7F2F1D]";
 const bigInput = "h-14 rounded-xl !text-3xl font-black tabular-nums";
 
-/** refund = null يعني المبلغ المقترح (اللي العميل دفعه من تمن القطعة) */
-type Pick = { feddan: string; refund: string | null };
+/** crops = فدادين كل محصول راجع. refund = null يعني المبلغ المقترح (اللي العميل دفعه من تمن الراجع) */
+type Pick = { crops: Record<number, string>; refund: string | null };
 
 export default function LandReturnForm({ contract, refundable, onChange, onCancel }: {
     contract: any; refundable: number; onChange: (c: any) => void; onCancel: () => void;
@@ -37,22 +38,35 @@ export default function LandReturnForm({ contract, refundable, onChange, onCance
 
     // أي تغيير في المبلغ أو المواعيد بيرجع التقسيم التلقائي
     const reset = <T,>(set: (v: T) => void) => (v: T) => { setCustom(null); set(v); };
-    const patchPick = (id: number, patch: Partial<Pick>) => { setCustom(null); setPicked((all) => ({ ...all, [id]: { ...all[id], ...patch } })); };
-    const togglePlot = (p: any) => {
+    const setPick = (id: number, change: (pick: Pick) => Pick) => {
         setCustom(null);
-        setPicked(({ [p.id]: on, ...rest }) => (on ? rest : { ...rest, [p.id]: { feddan: String(p.feddan), refund: null } }));
+        setPicked((all) => {
+            const next = change(all[id] ?? { crops: {}, refund: null });
+            const { [id]: _, ...rest } = all;
+            return Object.keys(next.crops).length ? { ...rest, [id]: next } : rest;
+        });
     };
+    const toggleCrop = (p: any, crop: any) => setPick(p.id, ({ crops: { [crop.id]: on, ...others } }) => ({ refund: null, crops: on === undefined ? { ...others, [crop.id]: String(crop.feddan) } : others }));
+    const togglePlot = (p: any, all: boolean) => setPick(p.id, () => ({ refund: null, crops: all ? Object.fromEntries(p.crops.map((x: any) => [x.id, String(x.feddan)])) : {} }));
 
     const pieces = plots.filter((p) => closes || picked[p.id]).map((p) => {
         const pick = closes ? null : picked[p.id];
-        const feddan = pick ? num(pick.feddan) : num(p.feddan);
-        const value = pieceValue(p, feddan);
+        const crops = p.crops.filter((x: any) => !pick || pick.crops[x.id] !== undefined).map((x: any) => {
+            const feddan = pick ? num(pick.crops[x.id]) : num(x.feddan);
+            return { ...x, size: num(x.feddan), feddan, value: cropValue(x, feddan) };
+        });
+        const value = crops.reduce((s: number, x: any) => s + cents(x.value), 0) / 100;
         const share = paidShare(contract, value);
-        return { plot: p, feddan, value, share, refund: pick?.refund == null ? share : num(pick.refund) };
+        return {
+            plot: p, crops, value, share, feddan: crops.reduce((s: number, x: any) => s + x.feddan, 0),
+            whole: crops.length === p.crops.length && crops.every((x: any) => x.size - x.feddan <= 0.0005),
+            refund: pick?.refund == null ? share : num(pick.refund),
+        };
     });
     const value = pieces.reduce((s, x) => s + cents(x.value), 0) / 100;
     const amount = closes ? (payAll ? refundable : num(amountText)) : pieces.reduce((s, x) => s + cents(x.refund), 0) / 100;
     const effect = returnEffect(contract, { closes, value, refund: amount, refundable });
+    const collection = collectionRows(contract, closes ? 0 : Math.max(0, effect.discount - amount));
 
     const n = num(count);
     const rows = useMemo(
@@ -63,13 +77,14 @@ export default function LandReturnForm({ contract, refundable, onChange, onCance
     const diff = rows.reduce((s, r) => s + cents(r.amount), 0) - cents(amount);
 
     function findError(): string | null {
-        if (!pieces.length) return "اختار القطع اللي هترجع";
+        if (!pieces.length) return "اختار المحاصيل اللي هترجع";
         for (const x of pieces) {
             const name = `قطعة ${x.plot.plot_number}`;
-            if (x.feddan <= 0 || x.feddan > num(x.plot.feddan) + 0.0005) return `${name}: الفدادين من صفر إلى ${fmt(x.plot.feddan)}`;
+            const wrong = x.crops.find((y: any) => y.feddan <= 0 || y.feddan > y.size + 0.0005);
+            if (wrong) return `${name}، ${wrong.product_name}: الفدادين من صفر إلى ${fmt(wrong.size)}`;
             if (!closes && (x.refund < 0 || cents(x.refund) > cents(x.value))) return `${name}: الراجع للعميل من صفر إلى ${fmt(x.value)}`;
         }
-        if (!closes && pieces.length === plots.length && pieces.every((x) => num(x.plot.feddan) - x.feddan <= 0.0005)) return "اخترت كل القطع كاملة. اختار \"إلغاء العقد كله\" من فوق";
+        if (!closes && pieces.length === plots.length && pieces.every((x) => x.whole)) return "اخترت كل محاصيل العقد. اختار \"إلغاء العقد كله\" من فوق";
         if (amount < 0 || cents(amount) > cents(refundable)) return `العميل دافع ${fmt(refundable)}، مينفعش يرجعله أكتر منها`;
         if (amount === 0) return null;
         if (!Number.isInteger(n) || n < 1 || n > 120) return "عدد الدفعات من 1 إلى 120";
@@ -83,7 +98,7 @@ export default function LandReturnForm({ contract, refundable, onChange, onCance
     const create = useMutation({
         mutationFn: () => agriService.createRefundPlan(contract.id, {
             amount, closes_contract: closes, reason: reason.trim() || null,
-            plots: closes ? [] : pieces.map((x) => ({ id: x.plot.id, feddan: x.feddan, refund_amount: x.refund })),
+            plots: closes ? [] : pieces.map((x) => ({ id: x.plot.id, refund_amount: x.refund, crops: x.crops.map((y: any) => ({ id: y.id, feddan: y.feddan })) })),
             schedule: rows.map((r) => ({ due_date: r.due_date, amount: num(r.amount) })),
         }),
         onSuccess: (c) => { toast.success(closes ? "اتلغى العقد والأرض رجعت المخزن" : "الأرض رجعت المخزن والخصم اتسجل على العميل"); setConfirming(false); onChange(c); },
@@ -107,7 +122,7 @@ export default function LandReturnForm({ contract, refundable, onChange, onCance
 
                 <Field label="عايز تعمل إيه؟">
                     <div role="radiogroup" aria-label="نوع الارتجاع" className="grid gap-2 sm:grid-cols-2">
-                        {([[true, "إلغاء العقد كله", "كل الأرض ترجع، التحصيل يقف، والعقد يتقفل بعد آخر دفعة للعميل."], [false, "ارتجاع قطع بس", "باقي الأرض تفضل معاه، وأقساطه تقل بقيمة اللي رجع."]] as const).map(([v, title, text]) => (
+                        {([[true, "إلغاء العقد كله", "كل الأرض ترجع، التحصيل يقف، والعقد يتقفل بعد آخر دفعة للعميل."], [false, "ارتجاع جزئي", "تختار المحاصيل اللي ترجع بأرضها، والباقي يكمل معاه بأقساط أقل."]] as const).map(([v, title, text]) => (
                             <button key={title} type="button" role="radio" aria-checked={closes === v} onClick={() => { setCustom(null); setCloses(v); }}
                                 className={`rounded-xl border-2 p-3 text-start transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9A3B26] ${closes === v ? "border-[#9A3B26] bg-[#FBF1EE] dark:bg-[#9A3B26]/20" : "hover:border-[#9A3B26]/40"}`}>
                                 <span className="flex items-center justify-between font-bold">{title}{closes === v && <Check className="h-4 w-4 text-[#9A3B26]" />}</span>
@@ -117,38 +132,58 @@ export default function LandReturnForm({ contract, refundable, onChange, onCance
                     </div>
                 </Field>
 
-                <ul className="space-y-2" aria-label="قطع الأرض">
-                    {plots.map((p) => {
-                        const on = closes || !!picked[p.id];
-                        const x = pieces.find((y) => y.plot.id === p.id);
-                        return (
-                            <li key={p.id} className={`overflow-hidden rounded-xl border ${on ? "border-[#9A3B26]" : ""}`}>
-                                <label className={`flex min-h-14 items-center gap-3 px-3 py-2 ${closes ? "" : "cursor-pointer hover:bg-muted/50"}`}>
-                                    {closes ? <MapPin className="h-4 w-4 shrink-0 text-[#9A3B26]" /> : <Checkbox checked={on} onCheckedChange={() => togglePlot(p)} aria-label={`قطعة ${p.plot_number}`} />}
-                                    <span className="min-w-0 flex-1">
-                                        <span className="block font-bold">قطعة {p.plot_number}<span className="ms-2 text-xs font-normal text-muted-foreground">{p.location_name}، {fmt(p.feddan)} فدان</span></span>
-                                        <span className="block truncate text-xs text-muted-foreground">{p.crops.map((c: any) => c.product_name).filter(Boolean).join("، ")}</span>
-                                    </span>
-                                    <span className="text-end"><span className="block text-xs text-muted-foreground">قيمتها</span><b className="tabular-nums">{fmt(pieceValue(p, num(p.feddan)))}</b></span>
-                                </label>
-                                {!closes && x && (
-                                    <div className="grid gap-3 border-t bg-muted/30 p-3 sm:grid-cols-2">
-                                        <Field label="الفدادين اللي هترجع">
-                                            <Input className={inputClass} type="number" min={0} max={num(p.feddan)} step="0.001" inputMode="decimal" value={picked[p.id].feddan} onChange={(e) => patchPick(p.id, { feddan: e.target.value })} />
-                                        </Field>
-                                        <Field label="الفلوس اللي هترجع للعميل">
-                                            <Input className={`${inputClass} font-bold tabular-nums`} type="number" min={0} step="0.01" inputMode="decimal" value={picked[p.id].refund ?? String(x.share)} onChange={(e) => patchPick(p.id, { refund: e.target.value })} />
-                                        </Field>
-                                        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground sm:col-span-2">
-                                            <span>قيمة الراجع <b className="tabular-nums text-foreground">{fmt(x.value)}</b>، والعميل دافع منها <b className="tabular-nums text-foreground">{fmt(x.share)}</b></span>
-                                            {picked[p.id].refund !== null && <button type="button" className="inline-flex min-h-8 items-center gap-1 font-semibold text-[#9A3B26] hover:underline dark:text-[#E9A08D]" onClick={() => patchPick(p.id, { refund: null })}><RotateCcw className="h-3 w-3" />رجّع المبلغ المقترح</button>}
-                                        </p>
-                                    </div>
-                                )}
-                            </li>
-                        );
-                    })}
-                </ul>
+                <div className="space-y-2">
+                    <p className="text-xs font-semibold text-muted-foreground">{closes ? "اللي هيرجع" : "اختار المحاصيل اللي هترجع"}</p>
+                    <ul className="space-y-3" aria-label="الأرض والمحاصيل">
+                        {plots.map((p) => {
+                            const x = pieces.find((y) => y.plot.id === p.id);
+                            const pick = picked[p.id];
+                            return (
+                                <li key={p.id} className={`overflow-hidden rounded-xl border ${x ? "border-[#9A3B26]" : ""}`}>
+                                    <label className={`flex min-h-12 items-center gap-3 bg-muted/40 px-3 py-2 ${closes ? "" : "cursor-pointer"}`}>
+                                        {closes ? <MapPin className="h-4 w-4 shrink-0 text-[#9A3B26]" />
+                                            : <Checkbox checked={x ? (x.whole ? true : "indeterminate") : false} onCheckedChange={() => togglePlot(p, !x?.whole)} aria-label={`قطعة ${p.plot_number} كلها`} />}
+                                        <span className="min-w-0 flex-1 font-bold">قطعة {p.plot_number}<span className="ms-2 text-xs font-normal text-muted-foreground">{p.location_name}، {fmt(p.feddan)} فدان</span></span>
+                                    </label>
+                                    <ul className="divide-y border-t">
+                                        {p.crops.map((crop: any) => {
+                                            const text = pick?.crops[crop.id];
+                                            const on = !closes && text !== undefined;
+                                            return (
+                                                <li key={crop.id} className={`flex flex-wrap items-center gap-x-3 gap-y-2 px-3 ${on ? "bg-[#FBF1EE]/60 dark:bg-[#9A3B26]/10" : ""}`}>
+                                                    <label className={`flex min-h-12 min-w-40 flex-1 items-center gap-3 ${closes ? "" : "cursor-pointer"}`}>
+                                                        {!closes && <Checkbox checked={on} onCheckedChange={() => toggleCrop(p, crop)} aria-label={`${crop.product_name}، قطعة ${p.plot_number}`} />}
+                                                        <span><span className="block font-semibold">{crop.product_name}</span><span className="block text-xs text-muted-foreground">{fmt(crop.feddan)} فدان بسعر {fmt(crop.total_price)}</span></span>
+                                                    </label>
+                                                    {on && (
+                                                        <div className="flex items-center gap-2 py-1.5 text-sm">
+                                                            <span className="text-xs text-muted-foreground">يرجع</span>
+                                                            <Input aria-label={`فدادين ${crop.product_name} الراجعة`} className="h-10 w-24 rounded-lg text-center font-bold tabular-nums" type="number" min={0} max={num(crop.feddan)} step="0.001" inputMode="decimal" value={text}
+                                                                onChange={(e) => { const feddan = e.target.value; setPick(p.id, (k) => ({ ...k, crops: { ...k.crops, [crop.id]: feddan } })); }} />
+                                                            <span className="text-xs text-muted-foreground">فدان</span>
+                                                            <b className="w-24 text-end tabular-nums">{fmt(cropValue(crop, num(text)))}</b>
+                                                        </div>
+                                                    )}
+                                                </li>
+                                            );
+                                        })}
+                                    </ul>
+                                    {!closes && x && (
+                                        <div className="grid items-end gap-3 border-t bg-muted/30 p-3 sm:grid-cols-[1fr_12rem]">
+                                            <p className="text-sm leading-6">
+                                                قيمة الراجع <b className="tabular-nums">{fmt(x.value)}</b>، والعميل دافع منها <b className="tabular-nums">{fmt(x.share)}</b>
+                                                {pick.refund !== null && <button type="button" className="flex min-h-8 items-center gap-1 text-xs font-semibold text-[#9A3B26] hover:underline dark:text-[#E9A08D]" onClick={() => setPick(p.id, (k) => ({ ...k, refund: null }))}><RotateCcw className="h-3 w-3" />رجّع المبلغ المقترح</button>}
+                                            </p>
+                                            <Field label="العميل ياخد عنها">
+                                                <Input aria-label={`الراجع للعميل عن قطعة ${p.plot_number}`} className={`${inputClass} font-bold tabular-nums`} type="number" min={0} step="0.01" inputMode="decimal" value={pick.refund ?? String(x.share)} onChange={(e) => { const refund = e.target.value; setPick(p.id, (k) => ({ ...k, refund })); }} />
+                                            </Field>
+                                        </div>
+                                    )}
+                                </li>
+                            );
+                        })}
+                    </ul>
+                </div>
 
                 {closes && refundable > 0 && (
                     <Field label="العميل هياخد كام؟">
@@ -183,6 +218,9 @@ export default function LandReturnForm({ contract, refundable, onChange, onCance
                         )}
                     </>
                 )}
+                {closes
+                    ? collection.length > 0 && <p className="rounded-xl border border-dashed p-3 text-sm">{collection.length === 1 ? "قسط واحد باقي هيقف" : `${collection.length} قسط باقيين هيقفوا`} بقيمة <b className="tabular-nums">{fmt(collection.reduce((s, x) => s + cents(x.before), 0) / 100)}</b>، ومش هيتطلبوا من العميل.</p>
+                    : pieces.length > 0 && <CollectionSchedule compare rows={collection} title="جدول التحصيل من العميل بعد الارتجاع" />}
                 <Field label="سبب الارتجاع (اختياري)"><Input className={inputClass} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
             </div>
 
@@ -198,6 +236,7 @@ export default function LandReturnForm({ contract, refundable, onChange, onCance
                         <div className="flex justify-between gap-3 px-4 py-2.5"><dt className="text-muted-foreground">المتبقي عليه</dt><dd className="flex items-center gap-1.5 font-bold tabular-nums"><s className="font-normal text-muted-foreground">{fmt(effect.before)}</s><ArrowLeft className="h-3.5 w-3.5" />{fmt(effect.after)}</dd></div>
                         {effect.kept > 0 && <div className="flex justify-between gap-3 px-4 py-2.5"><dt className="text-muted-foreground">يفضل للشركة</dt><dd className="font-bold tabular-nums">{fmt(effect.kept)}</dd></div>}
                     </dl>
+                    {rows.length > 0 && <p className="border-t bg-muted/50 px-4 py-2 text-xs font-bold">مواعيد صرف الفلوس للعميل</p>}
                     {rows.length > 0 && (
                         <div className="max-h-72 divide-y overflow-y-auto border-t">
                             {rows.map((r, i) => (
@@ -220,9 +259,9 @@ export default function LandReturnForm({ contract, refundable, onChange, onCance
             <AlertDialog open={confirming} onOpenChange={setConfirming}>
                 <AlertDialogContent dir="rtl">
                     <AlertDialogHeader className="text-start sm:text-start">
-                        <AlertDialogTitle>{closes ? `تلغي عقد ${contract.customer?.name ?? ""}؟` : `ترجّع ${pieces.map((x) => `قطعة ${x.plot.plot_number}`).join("، ")}؟`}</AlertDialogTitle>
+                        <AlertDialogTitle>{closes ? `تلغي عقد ${contract.customer?.name ?? ""}؟` : "تنفيذ الارتجاع الجزئي؟"}</AlertDialogTitle>
                         <AlertDialogDescription>
-                            الأرض هتروح المخزن وتبقى متاحة للحجز فوراً، وهيتسجل خصم {fmt(effect.discount)} على العميل في الحسابات.
+                            {!closes && `هيرجع: ${pieces.map((x) => `${cropsText(x.crops)} من قطعة ${x.plot.plot_number}`).join("، ")}. `}الأرض هتروح المخزن وتبقى متاحة للحجز فوراً، وهيتسجل خصم {fmt(effect.discount)} على العميل في الحسابات.
                             {amount > 0 ? ` العميل ياخد ${fmt(amount)} على ${rows.length === 1 ? "دفعة واحدة" : `${rows.length} دفعات`}.` : ` العميل مش هياخد فلوس${closes ? "، والعقد هيتقفل دلوقتي" : ""}، والارتجاع ده مينفعش يتوقف بعد كده.`}
                         </AlertDialogDescription>
                     </AlertDialogHeader>

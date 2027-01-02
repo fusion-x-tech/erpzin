@@ -369,7 +369,7 @@ export const agriService = {
   },
   async createRefundPlan(id: number, payload: {
     amount: number; closes_contract: boolean; reason: string | null; schedule: { due_date: string; amount: number }[];
-    plots?: { id: number; feddan: number; refund_amount: number }[];
+    plots?: { id: number; refund_amount: number; crops: { id: number; feddan: number }[] }[];
   }): Promise<AgriContract> {
     const r = await api.post(`/agri/contracts/${id}/refund-plan`, payload);
     return r.data.data;

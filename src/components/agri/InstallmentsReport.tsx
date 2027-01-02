@@ -11,7 +11,7 @@ import {
 import { fmt, today } from "@/services/agriPayments";
 import DateField, { arabicDate } from "./DateField";
 import InstallmentRow, { methodName, TYPES, weekday } from "./InstallmentRow";
-import { buildXlsx, downloadBlob, type XlsxCell, type XlsxColumn } from "./xlsx";
+import { buildXlsx, downloadBlob, type XlsxCell, type XlsxColumn } from "./Xlsx";
 
 const PER_PAGE = 50;
 
